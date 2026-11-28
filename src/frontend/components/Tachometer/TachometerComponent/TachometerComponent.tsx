@@ -79,10 +79,12 @@ export const Tachometer = ({
   // Calculate effective thresholds with fallbacks
   const effectiveShiftRpm = gearRpmThresholds
     ? gearRpmThresholds[0]
-    : shiftRpm || maxRpm * 0.9; // Use redline from car data
+    //: shiftRpm || maxRpm * 0.98; // Use redline from car data
+    : maxRpm * 0.98; // Use redline from car data
   const effectiveBlinkRpm = gearRpmThresholds
     ? gearRpmThresholds[0]
-    : blinkRpm || maxRpm * 0.97; // Use redline from car data
+    //: blinkRpm || maxRpm * 0.99; // Use redline from car data
+    : maxRpm * 0.99; // Use redline from car data
   const shouldBlink = clampedRpm >= effectiveBlinkRpm;
 
   // Use car-specific LED count if available
@@ -116,19 +118,40 @@ export const Tachometer = ({
     const lastLedIndex = effectiveNumLights - 1;
     const secondLastIndex = effectiveNumLights - 2;
     const thirdLastIndex = effectiveNumLights - 3;
+    const fourthLastIndex = effectiveNumLights - 4;
+    const fifthLastIndex = effectiveNumLights - 5;
+    const sixthLastIndex = effectiveNumLights - 6;
+    const seventhLastIndex = effectiveNumLights - 7;
+    const eighthLastIndex = effectiveNumLights - 8;
+    const ninethLastIndex = effectiveNumLights - 9;
+    const tenthLastIndex = effectiveNumLights - 10;
 
-    // Special thresholds for last three LEDs
+    // Special thresholds for each LED
     if (ledIndex === lastLedIndex) {
-      return effectiveShiftRpm * 0.9; // Last LED (red) at 90%
+      return effectiveBlinkRpm * 0.98; // Last LED (red) at 90%
     } else if (ledIndex === secondLastIndex) {
-      return effectiveShiftRpm * 0.85; // Second last LED (yellow) at 85%
+      return effectiveBlinkRpm * 0.96; // Second last LED (yellow) at 85%
     } else if (ledIndex === thirdLastIndex) {
-      return effectiveShiftRpm * 0.8; // Third last LED (yellow) at 80%
+      return effectiveBlinkRpm * 0.94; // Third last LED (yellow) at 80%
+    } else if (ledIndex === fourthLastIndex) {
+      return effectiveBlinkRpm * 0.92; // Third last LED (yellow) at 80%
+    } else if (ledIndex === fifthLastIndex) {
+      return effectiveBlinkRpm * 0.90; // Third last LED (yellow) at 80%
+    } else if (ledIndex === sixthLastIndex) {
+      return effectiveBlinkRpm * 0.88; // Third last LED (yellow) at 80%
+    } else if (ledIndex === seventhLastIndex) {
+      return effectiveBlinkRpm * 0.86; // Third last LED (yellow) at 80%
+    } else if (ledIndex === eighthLastIndex) {
+      return effectiveBlinkRpm * 0.84; // Third last LED (yellow) at 80%
+    } else if (ledIndex === ninethLastIndex) {
+      return effectiveBlinkRpm * 0.82; // Third last LED (yellow) at 80%
+    } else if (ledIndex === tenthLastIndex) {
+      return effectiveBlinkRpm * 0.80; // Third last LED (yellow) at 80%
     }
 
     // For the rest, distribute evenly between 0% and 75%
-    const normalizedIndex = ledIndex / (effectiveNumLights - 3);
-    return effectiveShiftRpm * 0.75 * normalizedIndex;
+    //const normalizedIndex = ledIndex / (effectiveNumLights - 3);
+    //return effectiveShiftRpm * 0.75 * normalizedIndex;
   };
 
   // Calculate how many LEDs should be active based on RPM
@@ -266,16 +289,17 @@ export const Tachometer = ({
       return '#1f2937'; // Dark gray for inactive LEDs
     }
 
-    // Phase 1: At or above blinkRpm - flash purple/white with stronger colors
+    // Phase 1: At or above blinkRpm - flash red/white with stronger colors
     if (shouldBlink) {
       return flash
         ? '#ffffff' /* Brighter white */
-        : '#9333ea'; /* More vivid purple */
+        : '#FF0000'; // Red
     }
 
     // Phase 2: At or above shiftRpm - solid purple
     if (clampedRpm >= effectiveShiftRpm) {
-      return '#a855f7'; // Solid purple
+      //return '#FF0000'; // Red
+	  return '#9333EA'; // More vivid purple
     }
 
     // Use car-specific colors if available (convert from ARGB to RGB)
@@ -292,13 +316,18 @@ export const Tachometer = ({
     const lastLedIndex = effectiveNumLights - 1;
     const secondLastIndex = effectiveNumLights - 2;
     const thirdLastIndex = effectiveNumLights - 3;
+    const fourthLastIndex = effectiveNumLights - 4;
+	const fifthLastIndex = effectiveNumLights - 5;
+	const sixthLastIndex = effectiveNumLights - 6;
 
-    if (index === lastLedIndex) {
-      return '#ef4444'; // Red for last LED
-    } else if (index === secondLastIndex || index === thirdLastIndex) {
-      return '#eab308'; // Yellow for second and third last LEDs
+    if (index === lastLedIndex || index === secondLastIndex) {
+      return '#FF0000'; // Red for last two LEDs
+    } else if (index === thirdLastIndex || index === fourthLastIndex) {
+      return '#FF8000'; // Orange for third and fourth last LEDs
+    } else if (index === fifthLastIndex || index === sixthLastIndex) {
+      return '#FFFF00'; // Yellow for fifth and sixth last LEDs
     } else {
-      return '#22c55e'; // Green for all other LEDs
+      return '#00FF00'; // Green for all other LEDs
     }
   };
 
