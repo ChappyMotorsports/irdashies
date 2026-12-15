@@ -1,17 +1,15 @@
 import { useStoredTab } from '../hooks/useStoredTab';
 import { BaseSettingsSection } from '../components/BaseSettingsSection';
-import {
-  FasterCarsFromBehindWidgetSettings,
-  type StandingsBadgeFormat,
-} from '@irdashies/types';
+import { FasterCarsFromBehindWidgetSettings } from '@irdashies/types';
 import { SessionVisibility } from '../components/SessionVisibility';
 import { BadgeFormatPreview } from '../components/BadgeFormatPreview';
+import { IRACING_BADGE_FORMATS } from '../components/badgeFormats';
 import { FormatSelect } from '../components/FormatSelect';
 import { DraggableSettingItem } from '../components/DraggableSettingItem';
 import { SettingActionButton } from '../components/SettingActionButton';
 import { SortableList } from '../../SortableList';
 import { useDashboard } from '@irdashies/context';
-import { useFasterCarsSettings } from '../../FasterCarsFromBehind/hooks/useFasterCarsSettings';
+import { fasterCarsConfig } from '../../FasterCarsFromBehind/hooks/useFasterCarsSettings';
 import {
   FASTER_CARS_DISPLAY_ITEMS,
   normalizeFasterCarsDisplayOrder,
@@ -29,38 +27,26 @@ const SettingProp = settingPropFor(SETTING_ID);
 
 type FasterCarsConfig = FasterCarsFromBehindWidgetSettings['config'];
 
-const IRACING_BADGE_FORMATS = [
-  'license-color-fullrating-combo',
-  'fullrating-color-no-license',
-  'rating-color-no-license',
-  'license-color-fullrating-bw',
-  'license-color-rating-bw',
-  'rating-only-color-rating-bw',
-  'license-color-rating-bw-no-license',
-  'license-bw-rating-bw',
-  'rating-only-bw-rating-bw',
-  'license-bw-rating-bw-no-license',
-  'rating-bw-no-license',
-  'fullrating-bw-no-license',
-] as const satisfies readonly StandingsBadgeFormat[];
-
 type IRacingBadgeFormat = (typeof IRACING_BADGE_FORMATS)[number];
 
 interface DisplayItemSetting {
   id: FasterCarsDisplayItem;
   label: string;
-  configKey: 'showName' | 'showBadge' | 'showDistance';
+  configKey:
+    'showClass' | 'showName' | 'showBadge' | 'showDistance' | 'showPosition';
 }
 
 const DISPLAY_ITEM_SETTINGS: Record<FasterCarsDisplayItem, DisplayItemSetting> =
   {
+    class: { id: 'class', label: 'Class', configKey: 'showClass' },
     driverName: {
       id: 'driverName',
       label: 'Driver Name',
       configKey: 'showName',
     },
     badge: { id: 'badge', label: 'Rating', configKey: 'showBadge' },
-    distance: { id: 'distance', label: 'Distance', configKey: 'showDistance' },
+    distance: { id: 'distance', label: 'Relative', configKey: 'showDistance' },
+    position: { id: 'position', label: 'Position', configKey: 'showPosition' },
   };
 
 interface DisplaySettingsListProps {
@@ -95,6 +81,9 @@ const DisplaySettingsList = ({
             }
             sortableProps={sortableProps}
           >
+            {setting.id === 'class' && isEnabled && (
+              <SettingProp path="showClassPosition" variant="compact" />
+            )}
             {setting.id === 'driverName' && isEnabled && (
               <SettingProp path="removeNumbersFromName" variant="compact" />
             )}
@@ -120,14 +109,16 @@ const DisplaySettingsList = ({
   );
 };
 
-export const FasterCarsFromBehindSettings = () => {
+export const FasterCarsFromBehindSettings = ({
+  widgetId = SETTING_ID,
+}: {
+  widgetId?: string;
+}) => {
   const { currentDashboard } = useDashboard();
-  const fasterCarsSettings = useFasterCarsSettings();
+  const savedWidget = currentDashboard?.widgets.find((w) => w.id === widgetId);
   const settings: FasterCarsFromBehindWidgetSettings = {
-    enabled:
-      currentDashboard?.widgets.find((w) => w.id === SETTING_ID)?.enabled ??
-      false,
-    config: fasterCarsSettings as FasterCarsFromBehindWidgetSettings['config'],
+    enabled: savedWidget?.enabled ?? false,
+    config: fasterCarsConfig(savedWidget?.config),
   };
 
   const [activeTab, setActiveTab] = useStoredTab('fasterCarsFromBehindTab', [
@@ -144,7 +135,7 @@ export const FasterCarsFromBehindSettings = () => {
       title="Faster Cars From Behind"
       description="Configure settings for the faster cars detection widget."
       settings={settings}
-      widgetId="fastercarsfrombehind"
+      widgetId={widgetId}
     >
       {(handleConfigChange) => (
         <SettingProps
@@ -153,7 +144,6 @@ export const FasterCarsFromBehindSettings = () => {
           onChange={handleConfigChange}
         >
           <div className="space-y-4">
-            {/* Tabs */}
             <SettingsTabBar>
               <TabButton
                 id="display"
@@ -172,10 +162,9 @@ export const FasterCarsFromBehindSettings = () => {
             </SettingsTabBar>
 
             <div>
-              {/* DISPLAY TAB */}
               {activeTab === 'display' && (
                 <>
-                  <SettingsSection title="Display" scaleWidgetId={SETTING_ID}>
+                  <SettingsSection title="Display" scaleWidgetId={widgetId}>
                     <h4 className="text-md font-medium text-slate-200">
                       Display Order
                     </h4>
@@ -193,7 +182,6 @@ export const FasterCarsFromBehindSettings = () => {
                       }
                     />
 
-                    {/* Distance Threshold */}
                     <SettingSliderRow
                       title="Distance Threshold"
                       description="Minimum gap to a faster car before it is displayed. Smaller values
@@ -214,13 +202,13 @@ export const FasterCarsFromBehindSettings = () => {
 
                     <SettingProp path="closestDriverBox" />
 
-                    {/* Only Show Faster Classes Section */}
+                    <SettingProp path="progressBarPosition" />
+
                     <SettingProp path="onlyShowFasterClasses" />
                   </SettingsSection>
                 </>
               )}
 
-              {/* VISIBILITY TAB */}
               {activeTab === 'visibility' && (
                 <SettingsSection title="Session Visibility">
                   <SessionVisibility

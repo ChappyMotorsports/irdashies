@@ -1,20 +1,11 @@
 import { useMemo } from 'react';
 import {
-  useDashboard,
-  useDriverUserId,
-  useRacePlanProgressSnapshot,
-  useRacePlanState,
-} from '@irdashies/context';
-import {
-  DEMO_DRIVER_IDS,
   buildStrategyTimelineView,
-  demoRacePlanSnapshot,
-  demoRacePlanState,
-  demoRepairStop,
   mismatchText,
   progressNotice,
 } from '@irdashies/domain';
 import type { StrategyTimelineConfig } from '@irdashies/types';
+import { useStrategyTimelineData } from './hooks/useStrategyTimelineData';
 import { StintRow } from './components/StintRow';
 import { TimelineStrip } from './components/TimelineStrip';
 import {
@@ -29,13 +20,6 @@ export type StrategyTimelineProps = Partial<StrategyTimelineConfig> & {
   embedded?: boolean;
 };
 
-const DEMO_SNAPSHOT = demoRacePlanSnapshot({
-  driftSec: 134,
-  rebuiltFrom: 4,
-  stops: [demoRepairStop],
-});
-const DEMO_USER_ID = DEMO_DRIVER_IDS[1];
-
 export const StrategyTimeline = ({
   background,
   showElapsedTime = true,
@@ -43,13 +27,7 @@ export const StrategyTimeline = ({
   showDoneStints = true,
   showStops = true,
 }: StrategyTimelineProps) => {
-  const { isDemoMode } = useDashboard();
-  const liveSnapshot = useRacePlanProgressSnapshot();
-  const livePlan = useRacePlanState();
-  const liveUserId = useDriverUserId();
-  const snapshot = isDemoMode ? DEMO_SNAPSHOT : liveSnapshot;
-  const planState = isDemoMode ? demoRacePlanState : livePlan;
-  const userId = isDemoMode ? DEMO_USER_ID : liveUserId;
+  const { snapshot, planState, userId } = useStrategyTimelineData();
 
   const view = useMemo(
     () =>
@@ -63,7 +41,7 @@ export const StrategyTimeline = ({
   );
 
   const opacity = background?.opacity ?? 80;
-  const notice = progressNotice(snapshot);
+  const notice = progressNotice(snapshot ?? undefined);
   if (notice || !snapshot || !view) {
     return (
       <TimelineFrame opacity={opacity}>

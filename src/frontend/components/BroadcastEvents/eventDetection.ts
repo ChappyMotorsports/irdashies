@@ -78,6 +78,21 @@ export const emptyCarTracker = (): CarTracker => ({
   classBest: new Map(),
 });
 
+export const withClassBestOf = (
+  tracker: CarTracker,
+  standings: readonly Standings[]
+): CarTracker => {
+  const classBest = new Map<number, number>();
+  for (const s of standings) {
+    if (!(s.fastestTime > 0)) continue;
+    const best = classBest.get(s.carClass.id);
+    if (best === undefined || s.fastestTime < best) {
+      classBest.set(s.carClass.id, s.fastestTime);
+    }
+  }
+  return { cars: tracker.cars, classBest };
+};
+
 /**
  * Events from comparing two standings updates: a new class fastest lap, a
  * finished pit stop (with its pit lane time), a meatball or a disqualification.
@@ -133,52 +148,4 @@ export const carEvents = (
     }
   }
   return { tracker: next, events };
-};
-
-const DEMO_KINDS: readonly EventKind[] = [
-  'crash',
-  'yellow',
-  'fastestLap',
-  'slowdown',
-  'pitStop',
-  'blackFlag',
-  'meatball',
-  'caution',
-  'disqualified',
-  'offTrack',
-  'finalLap',
-  'checkered',
-];
-
-const DEMO_DETAIL: Partial<Record<EventKind, string>> = {
-  fastestLap: '1:47.382',
-  pitStop: 'Pit lane 38.4s',
-};
-
-/** Flags that belong to the whole field rather than one car. */
-const FIELD_KINDS: ReadonlySet<EventKind> = new Set(['caution', 'finalLap']);
-
-/**
- * The n-th made-up event for demo mode, cycling through the enabled kinds and
- * the cars in the session. A full course yellow has no car of its own.
- */
-export const demoEvent = (
-  n: number,
-  carIdxs: readonly number[],
-  enabled?: Partial<Record<EventKind, boolean>>
-): BroadcastEvent | undefined => {
-  const kinds = DEMO_KINDS.filter((k) => enabled?.[k] !== false);
-  if (!kinds.length) return undefined;
-  const kind = kinds[n % kinds.length];
-  const carIdx =
-    FIELD_KINDS.has(kind) || !carIdxs.length
-      ? undefined
-      : carIdxs[n % carIdxs.length];
-  return {
-    id: `demo-${n}`,
-    kind,
-    carIdx,
-    lap: n + 1,
-    detail: DEMO_DETAIL[kind],
-  };
 };

@@ -17,11 +17,15 @@ const SettingProp = settingPropFor(SETTING_ID);
 
 const defaultConfig = getWidgetDefaultConfig('slowcarahead');
 
-export const SlowCarAheadSettings = () => {
+export const SlowCarAheadSettings = ({
+  widgetId = SETTING_ID,
+}: {
+  widgetId?: string;
+}) => {
   const { currentDashboard } = useDashboard();
 
   const savedSettings = currentDashboard?.widgets.find(
-    (w) => w.id === SETTING_ID
+    (w) => w.id === widgetId
   ) as SlowCarAheadWidgetSettings | undefined;
 
   const settings: SlowCarAheadWidgetSettings = {
@@ -44,7 +48,7 @@ export const SlowCarAheadSettings = () => {
       title="Slow Car Ahead"
       description="Display indicator for slow cars ahead"
       settings={settings as SlowCarAheadWidgetSettings}
-      widgetId={SETTING_ID}
+      widgetId={widgetId}
     >
       {(handleConfigChange) => (
         <SettingProps
@@ -53,7 +57,6 @@ export const SlowCarAheadSettings = () => {
           onChange={handleConfigChange}
         >
           <div className="space-y-4">
-            {/* Tabs */}
             <SettingsTabBar>
               <TabButton
                 id="options"
@@ -72,10 +75,9 @@ export const SlowCarAheadSettings = () => {
             </SettingsTabBar>
 
             <div>
-              {/* OPTIONS TAB */}
               {activeTab === 'options' && (
                 <>
-                  <SettingsSection title="Display" scaleWidgetId={SETTING_ID}>
+                  <SettingsSection title="Display" scaleWidgetId={widgetId}>
                     <SettingProp path="maxDistance" />
                     <SettingProp path="slowSpeedThreshold" />
                     <SettingProp path="stoppedSpeedThreshold" />
@@ -84,7 +86,6 @@ export const SlowCarAheadSettings = () => {
                 </>
               )}
 
-              {/* VISIBILITY TAB */}
               {activeTab === 'visibility' && (
                 <SettingsSection title="Session Visibility">
                   <SessionVisibility

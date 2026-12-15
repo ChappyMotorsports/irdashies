@@ -15,14 +15,28 @@ import {
   WIDGET_SCALE,
 } from '@irdashies/types';
 import { readData, writeData } from './storage';
-import { writeFile, mkdir, readFile, unlink, rename } from 'node:fs/promises';
+import {
+  writeFile,
+  mkdir,
+  readFile,
+  unlink,
+  rename,
+  readdir,
+  stat,
+} from 'node:fs/promises';
 import { resolve, basename, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { app } from 'electron';
 import { randomUUID, createHash } from 'node:crypto';
 import logger from '../logger';
 import { migrateLegacyStreamChat } from './streamChatMigration';
+import {
+  isHashedGarageCover,
+  referencedGarageCovers,
+  unusedGarageCovers,
+} from './garageCoverCleanup';
 import { migrateLapTraceLayout } from './lapTraceLayoutMigration';
+import { migrateFasterCarsDisplayOrder } from './fasterCarsDisplayOrderMigration';
 
 const DASHBOARDS_KEY = 'dashboards';
 const PROFILES_KEY = 'profiles';
@@ -257,7 +271,9 @@ export const withDashboardDefaults = (
       const saved =
         type === 'laptrace'
           ? migrateLapTraceLayout(widget.config)
-          : widget.config;
+          : type === 'fastercarsfrombehind'
+            ? migrateFasterCarsDisplayOrder(widget.config)
+            : widget.config;
       const merged = deepMergeConfig(defaults, saved) as Record<
         string,
         unknown
@@ -374,7 +390,6 @@ export const saveDashboard = (
   const dashboards = listDashboards();
   const existingDashboard = dashboards[id];
 
-  // Merge the existing dashboard with the new value to preserve structure
   const mergedGeneralSettings: DashboardLayout['generalSettings'] & {
     settingsTheme?: unknown;
   } = {
@@ -435,7 +450,6 @@ export const resetDashboard = (
   }
 
   if (resetEverything) {
-    // Completely reset to default dashboard
     saveDashboard(dashboardId, defaultDashboard);
     return defaultDashboard;
   } else {
@@ -462,16 +476,47 @@ export const resetDashboard = (
   }
 };
 
-export const saveGarageCoverImage = async (
-  buffer: Uint8Array
-): Promise<string> => {
+const removeUnusedGarageCovers = async (
+  assetsPath: string,
+  keep: string
+): Promise<void> => {
+  try {
+    const referenced = referencedGarageCovers(Object.values(listDashboards()));
+    const names = (await readdir(assetsPath)).filter(isHashedGarageCover);
+    const files = await Promise.all(
+      names.map(async (name) => ({
+        name,
+        mtimeMs: (await stat(resolve(assetsPath, name))).mtimeMs,
+      }))
+    );
+    for (const name of unusedGarageCovers(
+      files,
+      referenced,
+      keep,
+      Date.now()
+    )) {
+      await unlink(resolve(assetsPath, name));
+    }
+  } catch (err) {
+    logger.warn('[GarageCover] Could not remove unused cover images', err);
+  }
+};
+
+let coverWrites: Promise<unknown> = Promise.resolve();
+
+export const saveGarageCoverImage = (buffer: Uint8Array): Promise<string> => {
+  const write = coverWrites.then(() => writeGarageCoverImage(buffer));
+  coverWrites = write.catch(() => undefined);
+  return write;
+};
+
+const writeGarageCoverImage = async (buffer: Uint8Array): Promise<string> => {
   try {
     const userDataPath = app.getPath('userData');
     const assetsPath = resolve(userDataPath, 'frontend', 'assets', 'img');
 
     await mkdir(assetsPath, { recursive: true });
 
-    // Detect image type from file signature (magic bytes)
     let extension = 'png'; // default
 
     if (buffer.length >= 4) {
@@ -508,7 +553,8 @@ export const saveGarageCoverImage = async (
       }
     }
 
-    const imagePath = resolve(assetsPath, `custom-cover.${extension}`);
+    const hash = createHash('sha1').update(buffer).digest('hex').slice(0, 10);
+    const imagePath = resolve(assetsPath, `custom-cover-${hash}.${extension}`);
     logger.info(
       '[GarageCover] Writing to:',
       imagePath,
@@ -517,8 +563,8 @@ export const saveGarageCoverImage = async (
     );
     await writeFile(imagePath, buffer);
     logger.info('[GarageCover] File written successfully');
+    await removeUnusedGarageCovers(assetsPath, basename(imagePath));
 
-    // Return the file path so it can be persisted in the dashboard
     return imagePath;
   } catch (err) {
     logger.error('[GarageCover] Error saving image:', err);
@@ -544,7 +590,6 @@ export const getGarageCoverImageAsDataUrl = async (
     const buffer = await readFile(imagePath);
     const base64 = Buffer.from(buffer).toString('base64');
 
-    // Detect MIME type from file extension
     const extension = imagePath.toLowerCase().split('.').pop() || 'png';
     const mimeTypeMap: Record<string, string> = {
       png: 'image/png',
@@ -759,7 +804,6 @@ const getOrCreateDefaultProfile = (): DashboardProfile => {
 export const listProfiles = (): DashboardProfile[] => {
   const profiles = readData<Record<string, DashboardProfile>>(PROFILES_KEY);
   if (!profiles) {
-    // Ensure Default exists
     getOrCreateDefaultProfile();
     return [getOrCreateDefaultProfile()];
   }
@@ -797,7 +841,6 @@ export const createProfile = (name: string): DashboardProfile => {
   profiles[profileId] = newProfile;
   writeData(PROFILES_KEY, profiles);
 
-  // Create a new dashboard for this profile based on the default
   saveDashboard(profileId, { ...defaultDashboard });
 
   return newProfile;
@@ -811,7 +854,6 @@ export const deleteProfile = (profileId: string): void => {
     throw new Error('Cannot delete the Default');
   }
 
-  // Remove the profile
   const profiles = readData<Record<string, DashboardProfile>>(PROFILES_KEY);
   if (profiles && profiles[profileId]) {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -819,7 +861,6 @@ export const deleteProfile = (profileId: string): void => {
     writeData(PROFILES_KEY, remainingProfiles);
   }
 
-  // Remove the associated dashboard
   const dashboards = listDashboards();
   if (dashboards[profileId]) {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -828,7 +869,6 @@ export const deleteProfile = (profileId: string): void => {
     emitDashboardsSaved();
   }
 
-  // If this was the current profile, switch to default
   const currentProfileId = getCurrentProfileId();
   if (currentProfileId === profileId) {
     // Don't emit events when auto-switching during deletion
@@ -868,7 +908,6 @@ export const updateProfileTheme = (
   writeData(PROFILES_KEY, profiles);
   logger.info('[updateProfileTheme] Saved profile, checking if current...');
 
-  // Get the current profile ID and emit dashboard update if this is the active profile
   const currentProfileId = getCurrentProfileId();
   logger.info(
     '[updateProfileTheme] Current profile ID:',
@@ -919,7 +958,6 @@ export const cloneProfile = (sourceProfileId: string): DashboardProfile => {
   profiles[profileId] = newProfile;
   writeData(PROFILES_KEY, profiles);
 
-  // Copy the source dashboard to the new profile
   const sourceDashboard = getDashboard(sourceProfileId) || defaultDashboard;
   saveDashboard(profileId, structuredClone(sourceDashboard));
 
@@ -947,7 +985,6 @@ export const renameProfile = (profileId: string, newName: string): void => {
 export const getCurrentProfileId = (): string => {
   const currentProfileId = readData<string>(CURRENT_PROFILE_KEY);
   if (!currentProfileId) {
-    // Ensure Default exists and set it as current
     getOrCreateDefaultProfile();
     // Use silent mode to avoid emitting events during initialization
     setCurrentProfile('default', true);

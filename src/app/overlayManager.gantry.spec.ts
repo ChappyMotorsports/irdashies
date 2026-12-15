@@ -48,6 +48,7 @@ class FakeBrowserWindow {
   loadURL = vi.fn();
   loadFile = vi.fn();
   setBounds = vi.fn();
+  getBounds = () => ({ x: 0, y: 0, width: 1920, height: 1080 });
   setAlwaysOnTop = vi.fn();
   setIgnoreMouseEvents = vi.fn();
   setVisibleOnAllWorkspaces = vi.fn();
@@ -179,6 +180,21 @@ describe('OverlayManager Gantry window', () => {
 
     manager.syncGantryWindow(dashboard(true));
     expect(gantryWindows()).toHaveLength(1);
+  });
+
+  it('uses the app header with native window controls, like settings', () => {
+    const manager = new OverlayManager();
+    manager.syncGantryWindow(dashboard(true));
+
+    expect(gantryWindows()[0].options).toMatchObject({
+      frame: true,
+      titleBarStyle: 'hidden',
+      titleBarOverlay: {
+        color: '#141a21',
+        symbolColor: '#cad5e2',
+        height: 47,
+      },
+    });
   });
 
   it('closes the window when the widget is switched off', () => {
@@ -586,10 +602,13 @@ describe('OverlayManager Gantry always on top', () => {
 
   it('keeps the overlays above a pinned Gantry when it is pinned or focused', () => {
     const manager = new OverlayManager();
-    const overlay = new FakeBrowserWindow({ title: 'overlay' });
-    (
-      manager as unknown as { displayWindows: Map<number, FakeBrowserWindow> }
-    ).displayWindows.set(1, overlay);
+    const bounds = { x: 0, y: 0, width: 1920, height: 1080 };
+    const display = { id: 1, bounds, workArea: bounds };
+    electronScreen.getAllDisplays.mockReturnValueOnce([display]);
+    manager.ensureDisplayWindows({
+      widgets: [{ id: 'standings', enabled: true, layout: bounds }],
+    });
+    const [overlay] = createdWindows;
 
     manager.syncGantryWindow(pinned(false));
     const [window] = gantryWindows();

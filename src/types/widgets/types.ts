@@ -1,3 +1,4 @@
+import type { ActiveSimulator } from '../simulators';
 import type { WidgetLayout } from '../dashboardLayout';
 import type { WidgetConfigMap } from '../widgetConfigs';
 import type { PropertySpecsOf } from './properties';
@@ -26,6 +27,7 @@ export interface WidgetManifest<
   K extends keyof WidgetConfigMap = keyof WidgetConfigMap,
 > {
   id: K;
+  simulators: readonly ActiveSimulator[];
   /** Display name, e.g. in Edit Mode. */
   name: string;
   /** Settings-menu label when it differs from `name`. */
@@ -40,6 +42,7 @@ export interface WidgetManifest<
   hideInMenu?: boolean;
   enabled: boolean;
   alwaysEnabled?: boolean;
+  singleInstance?: boolean;
   /**
    * Reads `lap-history.snapshot`. Lap history is only recorded while an
    * enabled widget sets this, so every reader of the channel must.

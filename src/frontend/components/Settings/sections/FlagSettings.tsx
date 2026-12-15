@@ -14,11 +14,15 @@ const SettingProp = settingPropFor(SETTING_ID);
 
 const defaultConfig = getWidgetDefaultConfig('flag');
 
-export const FlagSettings = () => {
+export const FlagSettings = ({
+  widgetId = SETTING_ID,
+}: {
+  widgetId?: string;
+}) => {
   const { currentDashboard } = useDashboard();
 
   const savedSettings = currentDashboard?.widgets.find(
-    (w) => w.id === SETTING_ID
+    (w) => w.id === widgetId
   ) as FlagWidgetSettings | undefined;
 
   const settings: FlagWidgetSettings = {
@@ -40,7 +44,7 @@ export const FlagSettings = () => {
       title="Flag"
       description="Display track flags"
       settings={settings as FlagWidgetSettings}
-      widgetId={SETTING_ID}
+      widgetId={widgetId}
     >
       {(handleConfigChange) => (
         <SettingProps
@@ -49,7 +53,6 @@ export const FlagSettings = () => {
           onChange={handleConfigChange}
         >
           <div className="space-y-4">
-            {/* Tabs */}
             <SettingsTabBar>
               <TabButton
                 id="options"
@@ -68,10 +71,9 @@ export const FlagSettings = () => {
             </SettingsTabBar>
 
             <div>
-              {/* OPTIONS TAB */}
               {activeTab === 'options' && (
                 <>
-                  <SettingsSection title="Display" scaleWidgetId={SETTING_ID}>
+                  <SettingsSection title="Display" scaleWidgetId={widgetId}>
                     <SettingProp path="background.opacity" />
 
                     <SettingProp path="doubleFlag" />
@@ -91,7 +93,6 @@ export const FlagSettings = () => {
                 </>
               )}
 
-              {/* VISIBILITY TAB */}
               {activeTab === 'visibility' && (
                 <SettingsSection title="Session Visibility">
                   <SessionVisibility

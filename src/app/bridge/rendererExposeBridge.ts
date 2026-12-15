@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { ipcRenderer } from 'electron';
 import {
   APP_UPDATE_PHASES,
   type AppUpdateStatus,
@@ -35,6 +35,7 @@ import type {
   ReleaseNotesBridge,
   RacePlanBridge,
   RacePlanState,
+  LapTraceCarKey,
 } from '@irdashies/types';
 import {
   isRendererPerfMetricsEnabled,
@@ -223,7 +224,7 @@ export function exposeBridge() {
     },
   });
 
-  contextBridge.exposeInMainWorld('dashboardBridge', {
+  defineBridge<DashboardBridge>('dashboardBridge', {
     onEditModeToggled: (callback: (value: boolean) => void) => {
       const handler = (_: Electron.IpcRendererEvent, value: boolean) => {
         callback(value);
@@ -329,7 +330,6 @@ export function exposeBridge() {
     setShowProfileBanner: (enabled: boolean) => {
       return ipcRenderer.invoke('setShowProfileBanner', enabled);
     },
-    // Profile management
     listProfiles: () => {
       return ipcRenderer.invoke('listProfiles');
     },
@@ -416,25 +416,29 @@ export function exposeBridge() {
       ipcRenderer.on('navigateToSettings', handler);
       return () => ipcRenderer.removeListener('navigateToSettings', handler);
     },
-  } as DashboardBridge);
+  });
 
-  contextBridge.exposeInMainWorld('fuelCalculatorBridge', {
-    getHistoricalLaps: (trackId: number, carName: string) => {
+  defineBridge<FuelCalculatorBridge>('fuelCalculatorBridge', {
+    getHistoricalLaps: (trackId: string | number, carName: string) => {
       return ipcRenderer.invoke('fuel:getHistoricalLaps', trackId, carName);
     },
-    saveLap: (trackId: number, carName: string, lap: FuelLapData) => {
+    saveLap: (trackId: string | number, carName: string, lap: FuelLapData) => {
       return ipcRenderer.invoke('fuel:saveLap', trackId, carName, lap);
     },
-    clearHistory: (trackId: number, carName: string) => {
+    clearHistory: (trackId: string | number, carName: string) => {
       return ipcRenderer.invoke('fuel:clearHistory', trackId, carName);
     },
     clearAllHistory: () => {
       return ipcRenderer.invoke('fuel:clearAllHistory');
     },
-    getQualifyMax: (trackId: number, carName: string) => {
+    getQualifyMax: (trackId: string | number, carName: string) => {
       return ipcRenderer.invoke('fuel:getQualifyMax', trackId, carName);
     },
-    saveQualifyMax: (trackId: number, carName: string, val: number | null) => {
+    saveQualifyMax: (
+      trackId: string | number,
+      carName: string,
+      val: number | null
+    ) => {
       return ipcRenderer.invoke('fuel:saveQualifyMax', trackId, carName, val);
     },
     startNewLog: () => ipcRenderer.invoke('fuel:startNewLog'),
@@ -442,7 +446,7 @@ export function exposeBridge() {
     logData: (data: any) => {
       return ipcRenderer.invoke('fuel:logData', data);
     },
-  } as FuelCalculatorBridge);
+  });
 
   defineBridge<KeybindingsBridge>('keybindingsBridge', {
     getKeybindings: () => ipcRenderer.invoke('keybindings:get'),
@@ -469,12 +473,12 @@ export function exposeBridge() {
 
   // Used only by the hidden WebHID host renderer (src/hidHost.ts) to forward
   // controller button presses to the main process.
-  contextBridge.exposeInMainWorld('gamepadHost', {
+  defineBridge<GamepadHostBridge>('gamepadHost', {
     sendButton: (token: string, down: boolean, initial: boolean) =>
       ipcRenderer.send('gamepad:button', token, down, initial),
-  } satisfies GamepadHostBridge);
+  });
 
-  contextBridge.exposeInMainWorld('personalBestBridge', {
+  defineBridge<PersonalBestLapBridge>('personalBestBridge', {
     getPersonalBest: (trackId: string | number, carName: string) =>
       ipcRenderer.invoke('personalBest:get', trackId, carName),
     setPersonalBest: (
@@ -482,11 +486,15 @@ export function exposeBridge() {
       carName: string,
       time: number
     ) => ipcRenderer.invoke('personalBest:set', trackId, carName, time),
-  } as PersonalBestLapBridge);
+  });
 
-  contextBridge.exposeInMainWorld('lapTraceBridge', {
-    getLapTrace: (trackId: number, carPath: string, kind: LapTraceSource) =>
-      ipcRenderer.invoke('lapTrace:get', trackId, carPath, kind),
+  defineBridge<LapTraceBridge>('lapTraceBridge', {
+    getLapTrace: (
+      trackId: number,
+      carPath: string,
+      kind: LapTraceSource,
+      options?: { strict?: boolean }
+    ) => ipcRenderer.invoke('lapTrace:get', trackId, carPath, kind, options),
     saveLapTrace: (
       trackId: number,
       carPath: string,
@@ -517,17 +525,28 @@ export function exposeBridge() {
       ipcRenderer.on('lapTrace:clearBestLap', handler);
       return () => ipcRenderer.removeListener('lapTrace:clearBestLap', handler);
     },
+    requestClearOptimalLap: (key: LapTraceCarKey) =>
+      ipcRenderer.invoke('lapTrace:requestClearOptimalLap', key),
+    onClearOptimalLap: (callback: (key: LapTraceCarKey) => void) => {
+      const handler = (_event: unknown, key: LapTraceCarKey) => callback(key);
+      ipcRenderer.on('lapTrace:clearOptimalLap', handler);
+      return () =>
+        ipcRenderer.removeListener('lapTrace:clearOptimalLap', handler);
+    },
     getCurrentBestLapInfo: () =>
       ipcRenderer.invoke('lapTrace:getCurrentBestLapInfo'),
     getGarage61SearchInfo: () =>
       ipcRenderer.invoke('lapTrace:getGarage61SearchInfo'),
-  } as LapTraceBridge);
+    getSessionBestLap: () => ipcRenderer.invoke('lapTrace:getSessionBestLap'),
+    clearSessionBest: (keyId: string) =>
+      ipcRenderer.invoke('lapTrace:clearSessionBest', keyId),
+  });
 
-  contextBridge.exposeInMainWorld('chromiumFlagsBridge', {
+  defineBridge<ChromiumFlagsBridge>('chromiumFlagsBridge', {
     getFlags: () => ipcRenderer.invoke('chromiumFlags:get'),
     saveFlags: (flags: ChromiumFlagsType) =>
       ipcRenderer.invoke('chromiumFlags:save', flags),
-  } as ChromiumFlagsBridge);
+  });
 
   defineBridge<RaceControlBridge>('raceControlBridge', {
     getIncidents: () => ipcRenderer.invoke('raceControl:getIncidents'),

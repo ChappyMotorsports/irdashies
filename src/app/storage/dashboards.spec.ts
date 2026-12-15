@@ -849,6 +849,33 @@ describe('dashboards', () => {
     });
   });
 
+  it.each(['relative', 'standings'] as const)(
+    'adds Strength of Field to a saved %s header order',
+    (id) => {
+      const displayOrder = ['incidentCount', 'sessionTime', 'sessionLaps'];
+      const dashboard = withDashboardDefaults({
+        widgets: [
+          {
+            id,
+            enabled: true,
+            layout: { x: 0, y: 0, width: 402, height: 300 },
+            config: { headerBar: { displayOrder } },
+          },
+        ],
+      });
+      const widget = dashboard.widgets.find((widget) => widget.id === id);
+      const header = widget?.config?.headerBar as {
+        displayOrder: string[];
+        strengthOfField: { enabled: boolean };
+      };
+      expect(header.strengthOfField).toEqual({ enabled: false });
+      expect(header.displayOrder).toContain('strengthOfField');
+      expect(
+        header.displayOrder.filter((id) => displayOrder.includes(id))
+      ).toEqual(displayOrder);
+    }
+  );
+
   describe('Lap trace layout migration', () => {
     const layout = { x: 20, y: 40, width: 400, height: 120 };
     const lapTraceIn = (dashboard: DashboardLayout) =>
@@ -890,6 +917,48 @@ describe('dashboards', () => {
       const defaults = defaultDashboard.widgets.find((w) => w.id === 'laptrace')
         ?.config as Record<string, unknown>;
       expect(lapTraceIn(migrated).layoutTree).toEqual(defaults.layoutTree);
+    });
+  });
+
+  describe('Faster Cars display order migration', () => {
+    const layout = { x: 0, y: 0, width: 405, height: 120 };
+    const orderAfterLoad = (displayOrder: unknown) =>
+      withDashboardDefaults({
+        widgets: [
+          {
+            id: 'fastercarsfrombehind',
+            enabled: true,
+            layout,
+            config: { displayOrder },
+          },
+        ],
+      }).widgets.find((w) => w.id === 'fastercarsfrombehind')?.config
+        ?.displayOrder;
+
+    it('keeps the class first in an order saved before it could move', () => {
+      expect(orderAfterLoad(['distance', 'driverName', 'badge'])).toEqual([
+        'class',
+        'distance',
+        'driverName',
+        'badge',
+        'position',
+      ]);
+    });
+
+    it('keeps a class the user has placed', () => {
+      expect(
+        orderAfterLoad(['distance', 'driverName', 'class', 'badge'])
+      ).toEqual(['distance', 'driverName', 'class', 'badge', 'position']);
+    });
+
+    it('replaces a saved value that is not a list with the default order', () => {
+      expect(orderAfterLoad('distance')).toEqual([
+        'class',
+        'driverName',
+        'badge',
+        'distance',
+        'position',
+      ]);
     });
   });
 

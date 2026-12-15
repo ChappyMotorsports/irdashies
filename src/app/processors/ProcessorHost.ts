@@ -234,7 +234,7 @@ export class ProcessorHost {
   /** Channels whose first populated publish has been logged. Debug aid only. */
   private readonly firstPopulatedPublishLogged = new Set<ProcessorChannel>();
   private readonly disconnects: (() => void)[] = [];
-  private latestSession?: Session;
+  private latestSession?: { data: Session; sessionNum?: number };
   private sourceReplay?: boolean;
   private disposed = false;
 
@@ -293,13 +293,7 @@ export class ProcessorHost {
 
     if (options.lifecycle) {
       this.disconnects.push(
-        options.lifecycle.onEnter(({ replay }) => {
-          this.sourceReplay = replay;
-          this.dispatchLifecycle({
-            type: 'enter',
-            replay: replay && !this.aggregateReplay,
-          });
-        }),
+        options.lifecycle.onEnter(({ replay }) => this.enterSession(replay)),
         options.lifecycle.onSessionNumChange(() =>
           this.dispatchLifecycle({ type: 'sessionNumChange' })
         ),
@@ -318,13 +312,22 @@ export class ProcessorHost {
     }
   }
 
-  onSession(session: Session): void {
+  enterSession(replay: boolean): void {
     if (this.disposed) return;
-    this.latestSession = session;
+    this.sourceReplay = replay;
+    this.dispatchLifecycle({
+      type: 'enter',
+      replay: replay && !this.aggregateReplay,
+    });
+  }
+
+  onSession(session: Session, sessionNum?: number): void {
+    if (this.disposed) return;
+    this.latestSession = { data: session, sessionNum };
     for (const state of this.states) {
       if (!state.processor) continue;
       const succeeded = this.runSafely(state, 'init', () =>
-        state.processor?.init(session)
+        state.processor?.init(session, sessionNum)
       );
       if (succeeded) this.publishIfChanged(state);
     }
@@ -437,7 +440,9 @@ export class ProcessorHost {
           `Processor channel mismatch: expected ${state.definition.channel}, received ${processor.channel}`
         );
       }
-      if (this.latestSession) processor.init(this.latestSession);
+      if (this.latestSession) {
+        processor.init(this.latestSession.data, this.latestSession.sessionNum);
+      }
       if (this.sourceReplay !== undefined) {
         this.setReplaySource(processor, this.sourceReplay);
         processor.onLifecycle({

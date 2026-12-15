@@ -17,14 +17,18 @@ const SettingProp = settingPropFor(SETTING_ID);
 
 const defaultConfig = getWidgetDefaultConfig('flatmap');
 
-export const FlatTrackMapSettings = () => {
+export const FlatTrackMapSettings = ({
+  widgetId = SETTING_ID,
+}: {
+  widgetId?: string;
+}) => {
   const { currentDashboard } = useDashboard();
   const savedSettings = currentDashboard?.widgets.find(
-    (w) => w.id === SETTING_ID
+    (w) => w.id === widgetId
   ) as FlatTrackMapWidgetSettings | undefined;
   const settings: FlatTrackMapWidgetSettings = {
     enabled:
-      currentDashboard?.widgets.find((w) => w.id === SETTING_ID)?.enabled ??
+      currentDashboard?.widgets.find((w) => w.id === widgetId)?.enabled ??
       false,
     config:
       (savedSettings?.config as FlatTrackMapWidgetSettings['config']) ??
@@ -46,7 +50,7 @@ export const FlatTrackMapSettings = () => {
       title="Flat Track Map"
       description="Configure flat track map visualization settings."
       settings={settings}
-      widgetId="flatmap"
+      widgetId={widgetId}
     >
       {(handleConfigChange) => (
         <SettingProps
@@ -55,7 +59,6 @@ export const FlatTrackMapSettings = () => {
           onChange={handleConfigChange}
         >
           <div className="space-y-4">
-            {/* Tabs */}
             <SettingsTabBar>
               <TabButton
                 id="track"
@@ -81,12 +84,11 @@ export const FlatTrackMapSettings = () => {
             </SettingsTabBar>
 
             <div>
-              {/* TRACK TAB */}
               {activeTab === 'track' && (
                 <>
                   <SettingsSection
                     title="Track Settings"
-                    scaleWidgetId="flatmap"
+                    scaleWidgetId={widgetId}
                   >
                     <SettingProp path="trackLineWidth" />
 
@@ -97,7 +99,6 @@ export const FlatTrackMapSettings = () => {
                 </>
               )}
 
-              {/* DRIVERS TAB */}
               {activeTab === 'drivers' && (
                 <SettingsSection title="Driver Circles">
                   <SettingProp path="showCarNumbers" />
@@ -120,7 +121,6 @@ export const FlatTrackMapSettings = () => {
                 </SettingsSection>
               )}
 
-              {/* VISIBILITY TAB */}
               {activeTab === 'visibility' && (
                 <SettingsSection title="Session Visibility">
                   <SessionVisibility

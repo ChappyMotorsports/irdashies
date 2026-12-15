@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
+import { TrophyIcon } from '@phosphor-icons/react';
 import type { LapTraceConfig } from '@irdashies/types';
 import {
   DEFAULT_AUDIO_OUTPUT_DEVICE_ID,
@@ -11,16 +12,18 @@ import {
   useLapTraceInvalidReason,
   useLapTraceRecordingPercent,
   useLapTraceStore,
-  useSessionVisibility,
   useTrackStateSelector,
 } from '@irdashies/context';
+import { useWidgetVisibility } from '@irdashies/domain/widgetPresentation/useWidgetVisibility';
 import { formatTime } from '@irdashies/utils/time';
 import { resolveSpeedUnit, speedFromMs } from '@irdashies/utils/units';
 import {
   BRAKE_CUE_MIN_PEAK_DEFAULT,
   selectBrakeCuePoints,
 } from '../../domain/lapTrace/brakeCuePoints';
+import garage61Logo from '../../assets/img/garage61-logo.png';
 import { LapTracePlot } from './LapTracePlot';
+import { useReferenceLap } from './hooks/useReferenceLap';
 import { BrakeCue } from './components/BrakeCue';
 import { isBrakeCueHorizontal } from './components/BrakeCueBars';
 import { LapTraceLayout } from './components/LapTraceLayout';
@@ -29,8 +32,13 @@ import {
   LAST_CORNER_DEFAULT_FONT_SIZE,
 } from './components/LastCornerPanel';
 import { invalidLapMessage } from './invalidLapMessage';
+import { useTrackHasCorners } from '@irdashies/domain/lapTrace/useTrackHasCorners';
 import { useLapTraceSettings } from './hooks/useLapTraceSettings';
-import { lapTraceElementSide, resolveLapTraceLayoutTree } from './layoutTree';
+import {
+  lapTraceBarSide,
+  lapTraceElementSide,
+  resolveLapTraceLayoutTree,
+} from './layoutTree';
 import {
   layoutTreeHas,
   withoutRepeatedElements,
@@ -38,13 +46,15 @@ import {
 import {
   useLastCornerComparison,
   useLastCornerLabels,
-  useTrackHasCorners,
 } from './hooks/useLastCornerComparison';
 
 export type LapTraceProps = Partial<LapTraceConfig> & {
   /** Story/testing hook: pin the car to a fixed distance along the lap. */
   carDistanceMOverride?: number;
 };
+
+const OPTIMAL_UNAVAILABLE_MESSAGE =
+  'No corner data for this track: showing My best lap';
 
 /** Stable identity so the countdown's effects do not restart every render. */
 const EMPTY_CUE_POINTS = new Float32Array(0);
@@ -72,6 +82,40 @@ const RecordingProgress = () => {
   );
 };
 
+const SessionBestNoticeBanner = () => {
+  const notice = useLapTraceStore((s) => s.sessionBestNotice);
+  if (!notice) return null;
+  return (
+    <span
+      className="ml-auto flex min-w-0 items-center gap-1 text-[10px] text-emerald-300"
+      title={`New best lap captured by ${notice.driverName}`}
+    >
+      <TrophyIcon size={10} weight="fill" className="flex-none" />
+      <span className="truncate">
+        New best lap captured by {notice.driverName}
+      </span>
+    </span>
+  );
+};
+
+const PendingSessionBest = () => {
+  const lapTimeSec = useLapTraceStore((s) =>
+    s.pendingReference?.source.kind === 'session'
+      ? s.pendingReference.lapTimeSec
+      : null
+  );
+  if (lapTimeSec === null || !(lapTimeSec > 0)) return null;
+  const text = `New session best: ${formatTime(lapTimeSec)} (waiting for next lap)`;
+  return (
+    <span
+      className="min-w-0 truncate text-[10px] text-sky-300 tabular-nums"
+      title={text}
+    >
+      {text}
+    </span>
+  );
+};
+
 /**
  * Plots a saved reference lap's inputs against position on track, in a window
  * that slides with the car. The reference is drawn pastel, as a washed-out
@@ -93,14 +137,24 @@ export const LapTrace = (props: LapTraceProps) => {
   const showCorners = layoutTreeHas(tree, 'corners');
   const showBars = layoutTreeHas(tree, 'brakeCue');
   // Beside the plot the panel and the strip run full height, above or below
-  // it they run across. Without the trace in the layout, they run full height.
+  // it they run across. Without the trace, the panel runs full height and the
+  // strip follows its place against the panel.
   const lastCornerPosition = lapTraceElementSide(tree, 'corners') ?? 'right';
-  const barSide = lapTraceElementSide(tree, 'brakeCue') ?? 'right';
+  const barSide = lapTraceBarSide(tree, !!config.brakeCueForceLine);
 
   const { isDriving } = useDrivingState();
-  const isSessionVisible = useSessionVisibility(config.sessionVisibility);
+  const isSessionVisible = useWidgetVisibility(config.sessionVisibility);
+  const visible = useWidgetVisibility(
+    config.sessionVisibility,
+    !config.showOnlyWhenOnTrack || isDriving
+  );
 
-  const referenceLap = useLapTraceStore((s) => s.referenceLap);
+  const referenceLap = useReferenceLap();
+  const referenceLabel =
+    referenceLap?.source.kind === 'session' && referenceLap.source.driver
+      ? `${referenceLap.source.label} · ${referenceLap.source.driver}`
+      : referenceLap?.source.label;
+
   const referenceError = useLapTraceStore((s) => s.referenceError);
   const trackLengthM = useLapTraceStore((s) => s.trackLengthM);
   const invalidReason = useLapTraceInvalidReason();
@@ -126,11 +180,16 @@ export const LapTrace = (props: LapTraceProps) => {
     lastCornerLabelStyle
   );
   const trackHasCorners = useTrackHasCorners();
+  // The optimal lap is built corner by corner; without the track's corners
+  // the recorder shows the personal best instead, and says so here.
+  const optimalUnavailable =
+    config.referenceSource === 'optimal' && trackHasCorners === false;
   const lastCornerEntries = useMemo(
     () =>
       lastCorners.map((entry) => ({
         sectionId: entry.sectionId,
         label: entry.label,
+        cornerTimeSec: entry.cornerTimeSec,
         timeDeltaSec: entry.timeDeltaSec,
         brakePointDeltaM: entry.brakePointDeltaM,
         apexSpeedDelta: speedFromMs(entry.apexSpeedDeltaMs, speedUnit),
@@ -159,6 +218,8 @@ export const LapTrace = (props: LapTraceProps) => {
       showTime={config.showLastCornerTime}
       showBrakeDelta={config.showLastCornerBrakeDelta}
       showApexSpeed={config.showLastCornerApexSpeed}
+      showTotalTime={config.showLastCornerTotalTime ?? false}
+      flashFaster={config.lastCornerFlashFaster ?? false}
       displayOrder={config.lastCornerDisplayOrder}
       cornerLabels={cornerLabels}
       fontSize={config.lastCornerFontSize ?? LAST_CORNER_DEFAULT_FONT_SIZE}
@@ -226,8 +287,7 @@ export const LapTrace = (props: LapTraceProps) => {
     }
   };
 
-  if (!isSessionVisible) return null;
-  if (config.showOnlyWhenOnTrack && !isDriving) return null;
+  if (!visible) return null;
 
   return (
     <div
@@ -245,15 +305,35 @@ export const LapTrace = (props: LapTraceProps) => {
             width so lap time stays readable. */}
         <span
           className="text-slate-400 uppercase tracking-wide max-w-[65%] truncate text-[9px]"
-          title={referenceLap?.source.label ?? undefined}
+          title={referenceLabel ?? undefined}
         >
-          {referenceLap?.source.label ?? 'Lap Trace'}
+          {referenceLabel ?? 'Lap Trace'}
         </span>
         {referenceLap && referenceLap.lapTimeSec > 0 && (
           <span className="text-amber-300 font-semibold tabular-nums">
             {formatTime(referenceLap.lapTimeSec)}
           </span>
         )}
+        {referenceLap?.source.kind === 'garage61' && (
+          <img
+            src={garage61Logo}
+            alt="Garage 61"
+            title="Garage 61 reference lap"
+            data-testid="garage61-logo"
+            className="h-3 w-3 flex-none self-center"
+          />
+        )}
+        {optimalUnavailable && (
+          <span
+            data-testid="optimal-unavailable"
+            className="min-w-0 truncate text-[9px] text-slate-500"
+            title={OPTIMAL_UNAVAILABLE_MESSAGE}
+          >
+            {OPTIMAL_UNAVAILABLE_MESSAGE}
+          </span>
+        )}
+        <PendingSessionBest />
+        <SessionBestNoticeBanner />
       </div>
 
       {referenceLap ? (

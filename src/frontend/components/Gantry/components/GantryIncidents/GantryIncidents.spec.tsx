@@ -19,9 +19,12 @@ const trackState = vi.hoisted(() => ({
 }));
 
 const feed = vi.hoisted(() => ({
+  activeTypes: undefined as Set<string> | undefined,
   incidents: [] as Incident[],
   filtered: [] as Incident[],
   sessionFilter: 'all' as IncidentSessionFilter,
+  driverFilter: null as number | null,
+  setDriverFilter: (() => undefined) as (carIdx: number | null) => void,
   setSessionFilter: (() => undefined) as (f: IncidentSessionFilter) => void,
   sessions: undefined as
     | { SessionNum: number; SessionName: string; SessionType: string }[]
@@ -41,13 +44,19 @@ const sessionStore = vi.hoisted(() => {
   };
 });
 
-vi.mock('@irdashies/context', () => ({
+vi.mock('@irdashies/context', async () => ({
+  filterIncidents: (
+    await vi.importActual<
+      typeof import('../../../../context/RaceControlStore/RaceControlStore')
+    >('../../../../context/RaceControlStore/RaceControlStore')
+  ).filterIncidents,
   useRaceControlStore: (selector: (state: unknown) => unknown) =>
     selector({
-      activeTypeFilters: new Set(Object.values(IncidentType)),
+      activeTypeFilters:
+        feed.activeTypes ?? new Set(Object.values(IncidentType)),
       toggleTypeFilter: vi.fn(),
-      driverFilter: null,
-      setDriverFilter: vi.fn(),
+      driverFilter: feed.driverFilter,
+      setDriverFilter: feed.setDriverFilter,
       sessionFilter: feed.sessionFilter,
       setSessionFilter: feed.setSessionFilter,
       incidents: feed.incidents,
@@ -81,11 +90,20 @@ vi.mock('@irdashies/context', () => ({
     subSessionId: '',
   }),
   useArchivedLapHistory: () => null,
+  useSessionDrivers: () => undefined,
 }));
 
+vi.mock('@irdashies/domain/broadcast/useBroadcastExcludedCarIdxs', () => ({
+  useBroadcastExcludedCarIdxs: () => new Set<number>(),
+  useBroadcastExcludedCarsKey: () => '',
+}));
 vi.mock('@irdashies/domain/standings/useDriverStandings', () => {
   const none: unknown[] = [];
-  return { useDriverStandings: () => none };
+  const empty = { groups: none, excluded: none };
+  return {
+    useDriverStandings: () => none,
+    useDriverStandingsWithExcluded: () => empty,
+  };
 });
 
 vi.mock('@irdashies/domain/standings/useQualifyingGrid', () => ({
@@ -157,11 +175,14 @@ const headings = () =>
     .map((h) => h.textContent ?? '');
 
 beforeEach(() => {
+  feed.activeTypes = undefined;
   trackState.snapshot = undefined;
   feed.incidents = [incident];
   feed.filtered = [incident];
   feed.sessionFilter = 'all';
   feed.setSessionFilter = vi.fn();
+  feed.driverFilter = null;
+  feed.setDriverFilter = vi.fn();
   feed.sessions = undefined;
 });
 
@@ -192,6 +213,17 @@ describe('GantryIncidents replay state', () => {
     render(<GantryIncidents />);
 
     replayButtons().forEach((button) => expect(button.disabled).toBe(true));
+  });
+});
+
+describe('GantryIncidents driver filter', () => {
+  it('filters the feed to the driver picked', () => {
+    render(<GantryIncidents />);
+    fireEvent.change(
+      screen.getByRole('combobox', { name: 'Filter incidents by driver' }),
+      { target: { value: String(incident.carIdx) } }
+    );
+    expect(feed.setDriverFilter).toHaveBeenCalledWith(incident.carIdx);
   });
 });
 

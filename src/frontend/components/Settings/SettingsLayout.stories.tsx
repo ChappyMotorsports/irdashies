@@ -12,6 +12,7 @@ import type {
   AppUpdateStatus,
   DashboardBridge,
   DriverTagSettings,
+  LapTraceBridge,
   PitLaneBridge,
   IrSdkBridge,
   ReleaseNotesBridge,
@@ -383,6 +384,197 @@ export const LapTraceLayout: Story = {
   },
 };
 
+export const LapTraceHelp: Story = {
+  args: {
+    initialPath: '/settings/laptrace',
+    initialTab: { key: 'lapTraceTab', value: 'help' },
+  },
+};
+
+export const LapTraceSessionBestReset: Story = {
+  args: {
+    initialPath: '/settings/laptrace',
+    initialTab: { key: 'lapTraceTab', value: 'reference' },
+  },
+  beforeEach: () => {
+    const previous = window.lapTraceBridge;
+    let hasSessionBest = true;
+    window.lapTraceBridge = {
+      getCurrentBestLapInfo: async () => ({
+        trackId: 12,
+        carPath: 'ferrari296gt3',
+        trackName: 'Imola',
+        carName: 'Ferrari 296 LMGT3',
+        hasBest: true,
+        hasSessionBest,
+        sessionBestKey: '1:model:Ferrari 296 LMGT3@',
+      }),
+      getGarage61SearchInfo: async () => null,
+      getLapTrace: async () => null,
+      clearSessionBest: async () => {
+        const had = hasSessionBest;
+        hasSessionBest = false;
+        return had;
+      },
+    } as unknown as LapTraceBridge;
+    return () => {
+      window.lapTraceBridge = previous;
+    };
+  },
+  decorators: [
+    (Story, context) => {
+      const { simulator } = context.args as StoryProps;
+      return (
+        <DashboardProvider
+          bridge={{
+            ...settingsPreviewBridge,
+            ...(simulator && { getActiveSimulator: async () => simulator }),
+            dashboardUpdated: (callback) =>
+              settingsPreviewBridge.dashboardUpdated((dashboard, profileId) =>
+                callback(
+                  {
+                    ...dashboard,
+                    widgets: dashboard.widgets.map((widget) =>
+                      widget.id === 'laptrace'
+                        ? {
+                            ...widget,
+                            config: {
+                              ...widget.config,
+                              referenceSource: 'session',
+                            },
+                          }
+                        : widget
+                    ),
+                  },
+                  profileId
+                )
+              ),
+          }}
+        >
+          <Story />
+        </DashboardProvider>
+      );
+    },
+  ],
+};
+
+/** The optimal lap chosen: what it is, and resetting it for the car being driven. */
+export const LapTraceOptimalLap: Story = {
+  args: {
+    initialPath: '/settings/laptrace',
+    initialTab: { key: 'lapTraceTab', value: 'reference' },
+  },
+  beforeEach: () => {
+    const previous = window.lapTraceBridge;
+    let hasOptimal = true;
+    window.lapTraceBridge = {
+      getCurrentBestLapInfo: async () => ({
+        trackId: 12,
+        carPath: 'ferrari296gt3',
+        trackName: 'Imola',
+        carName: 'Ferrari 296 LMGT3',
+        hasBest: true,
+        hasSessionBest: false,
+        sessionBestKey: null,
+        hasOptimal,
+      }),
+      getGarage61SearchInfo: async () => null,
+      getLapTrace: async () => null,
+      requestClearOptimalLap: async () => {
+        hasOptimal = false;
+        return true;
+      },
+    } as unknown as LapTraceBridge;
+    return () => {
+      window.lapTraceBridge = previous;
+    };
+  },
+  decorators: [
+    (Story) => (
+      <DashboardProvider
+        bridge={{
+          ...settingsPreviewBridge,
+          dashboardUpdated: (callback) =>
+            settingsPreviewBridge.dashboardUpdated((dashboard, profileId) =>
+              callback(
+                {
+                  ...dashboard,
+                  widgets: dashboard.widgets.map((widget) =>
+                    widget.id === 'laptrace'
+                      ? {
+                          ...widget,
+                          config: {
+                            ...widget.config,
+                            referenceSource: 'optimal',
+                          },
+                        }
+                      : widget
+                  ),
+                },
+                profileId
+              )
+            ),
+        }}
+      >
+        <Story />
+      </DashboardProvider>
+    ),
+  ],
+};
+
+/** The session best chosen, under iRacing: not offered, shown as the personal best. */
+export const LapTraceSessionBestUnderIRacing: Story = {
+  ...LapTraceSessionBestReset,
+  args: { ...LapTraceSessionBestReset.args, simulator: 'iracing' },
+};
+
+export const LapTraceSessionBestUnderLmu: Story = {
+  ...LapTraceSessionBestReset,
+  args: { ...LapTraceSessionBestReset.args, simulator: 'lmu' },
+};
+
+export const LapTraceTrace: Story = {
+  args: {
+    initialPath: '/settings/laptrace',
+    initialTab: { key: 'lapTraceTab', value: 'trace' },
+  },
+};
+
+export const LapTraceBrakingWithSound: Story = {
+  args: {
+    initialPath: '/settings/laptrace',
+    initialTab: { key: 'lapTraceTab', value: 'braking' },
+  },
+  decorators: [
+    (Story) => (
+      <DashboardProvider
+        bridge={{
+          ...settingsPreviewBridge,
+          dashboardUpdated: (callback) =>
+            settingsPreviewBridge.dashboardUpdated((dashboard, profileId) =>
+              callback(
+                {
+                  ...dashboard,
+                  widgets: dashboard.widgets.map((widget) =>
+                    widget.id === 'laptrace'
+                      ? {
+                          ...widget,
+                          config: { ...widget.config, brakeCueAudio: true },
+                        }
+                      : widget
+                  ),
+                },
+                profileId
+              )
+            ),
+        }}
+      >
+        <Story />
+      </DashboardProvider>
+    ),
+  ],
+};
+
 export const StandingsDockedScale: Story = {
   args: {
     initialPath: '/settings/standings-review',
@@ -698,5 +890,12 @@ export const LongProfileName: Story = {
   args: {
     ...CompactHeader.args,
     profileName: 'Weekend endurance championship setup',
+  },
+};
+
+export const FasterCarsBehindDisplay: Story = {
+  args: {
+    initialPath: '/settings/fastercarsfrombehind',
+    initialTab: { key: 'fasterCarsFromBehindTab', value: 'display' },
   },
 };

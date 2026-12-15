@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { shallow } from 'zustand/shallow';
 import {
   CloudRainIcon,
@@ -6,14 +6,11 @@ import {
   SunIcon,
   WindIcon,
 } from '@phosphor-icons/react';
-import { useSessionBarSelector } from '@irdashies/context';
+import { useSessionBarSelector, useSessionStore } from '@irdashies/context';
 import type { SessionBarSnapshot } from '@irdashies/types';
-import {
-  describeWeatherChange,
-  RAIN_STOP,
-  type WeatherSample,
-} from './weatherChange';
+import { RAIN_STOP, type WeatherSample } from './weatherChange';
 import { BroadcastEnter } from '../shared/Broadcast/BroadcastEnter';
+import { useWeatherPopup, type WeatherPopup } from './hooks/useWeatherPopup';
 import { useTrackRubberedState } from '@irdashies/domain/weather/useTrackRubberedState';
 
 const WETNESS_LABELS = [
@@ -61,56 +58,6 @@ const useWeatherSample = () => {
     [hasData, wetness, precipitation, trackTemp, airTemp, wind]
   );
   return { sample, metric: units !== 0 };
-};
-
-interface Popup {
-  headline: string;
-  id: number;
-}
-
-/**
- * Pops the card up on start, whenever conditions change enough to matter,
- * and every `intervalMinutes` (0 = only on change). It hides itself after
- * `showSeconds`.
- */
-const useWeatherPopup = (
-  sample: WeatherSample | undefined,
-  intervalMinutes: number,
-  showSeconds: number
-) => {
-  const [popup, setPopup] = useState<Popup | null>(null);
-  // Conditions as viewers last saw them; slow drifts add up against this.
-  const seen = useRef<WeatherSample | undefined>(undefined);
-  const latest = useRef(sample);
-
-  useEffect(() => {
-    latest.current = sample;
-    if (!sample) return;
-    const headline = seen.current
-      ? describeWeatherChange(seen.current, sample)
-      : 'Conditions';
-    if (!headline) return;
-    seen.current = sample;
-    setPopup((p) => ({ headline, id: (p?.id ?? 0) + 1 }));
-  }, [sample]);
-
-  useEffect(() => {
-    if (!intervalMinutes) return;
-    const id = setInterval(() => {
-      if (!latest.current) return;
-      seen.current = latest.current;
-      setPopup((p) => ({ headline: 'Weather update', id: (p?.id ?? 0) + 1 }));
-    }, intervalMinutes * 60_000);
-    return () => clearInterval(id);
-  }, [intervalMinutes]);
-
-  useEffect(() => {
-    if (!popup) return;
-    const id = setTimeout(() => setPopup(null), showSeconds * 1000);
-    return () => clearTimeout(id);
-  }, [popup, showSeconds]);
-
-  return popup;
 };
 
 const temp = (c: number | undefined, metric: boolean) =>
@@ -180,7 +127,15 @@ export const WeatherCard = ({
 }) => {
   const { sample, metric } = useWeatherSample();
   const rubber = useTrackRubberedState();
-  const popup = useWeatherPopup(sample, intervalMinutes, showSeconds);
+  const sessionId = useSessionStore(
+    (state) => state.session?.WeekendInfo?.SubSessionID
+  );
+  const popup = useWeatherPopup(
+    sample,
+    intervalMinutes,
+    showSeconds,
+    sessionId
+  );
   if (!popup || !sample) return null;
 
   return (
@@ -200,7 +155,7 @@ export const WeatherView = ({
   metric,
   rubber,
 }: {
-  popup: Popup;
+  popup: WeatherPopup;
   sample: WeatherSample;
   metric: boolean;
   rubber?: string;

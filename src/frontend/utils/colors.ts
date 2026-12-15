@@ -32,7 +32,6 @@ const IRACING_CLASS_COLOR_MAP: Record<number, string> = Object.fromEntries(
   ])
 );
 
-// Color names to hex values for classColorMap lookup
 const COLOR_NAME_TO_HEX: Record<string, string> = {
   yellow: '#ffda59',
   blue: '#33ceff',
@@ -79,6 +78,13 @@ const CLASS_COLOR_STYLES: Record<string, ColorStyleDefinition> = {
     fill: 'fill-[#763993]',
     canvasColor: '#763993',
     borderColor: 'border-[#763993]',
+  },
+  '#6c6c6c': {
+    driverIcon: 'bg-[#6c6c6c]/30 border-[#6c6c6c]',
+    classHeader: 'bg-[#6c6c6c] border-[#6c6c6c]',
+    fill: 'fill-[#6c6c6c]',
+    canvasColor: '#6c6c6c',
+    borderColor: 'border-[#6c6c6c]',
   },
   '#00ff6a': {
     driverIcon: 'bg-[#00ff6a]/30 border-[#00ff6a]',

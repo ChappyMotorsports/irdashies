@@ -2,9 +2,11 @@ import { defineWidgetManifest } from './types';
 
 export default defineWidgetManifest({
   id: 'broadcast',
+  simulators: ['iracing', 'lmu'],
   name: 'Broadcast Tower',
   category: 'Broadcast',
   enabled: false,
+  singleInstance: true,
   layout: {
     x: 20,
     y: 20,
@@ -56,5 +58,6 @@ export default defineWidgetManifest({
       practice: true,
       offlineTesting: true,
     },
+    excludedCars: [],
   },
 });

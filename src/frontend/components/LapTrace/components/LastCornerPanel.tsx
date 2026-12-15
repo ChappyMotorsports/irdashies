@@ -1,13 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GaugeIcon, RulerIcon, TimerIcon } from '@phosphor-icons/react';
+import {
+  ClockIcon,
+  GaugeIcon,
+  RulerIcon,
+  TimerIcon,
+} from '@phosphor-icons/react';
 import { formatDelta } from '@irdashies/utils/time';
 import type { SpeedUnit } from '@irdashies/utils/units';
-import type { LastCornerDisplayColumn } from '@irdashies/types';
+import {
+  normalizeLastCornerDisplayOrder,
+  type LastCornerDisplayColumn,
+} from '@irdashies/types';
 
 /** One line in the panel. Deltas are null while the corner is still being driven. */
 export interface LastCornerPanelEntry {
   sectionId: string;
   label: string;
+  cornerTimeSec?: number | null;
   timeDeltaSec: number | null;
   /** Independent of timeDeltaSec/apexSpeedDelta — can stay null on an otherwise-resolved entry. */
   brakePointDeltaM: number | null;
@@ -57,6 +66,7 @@ const ROW_GAP_PX = 2;
  * right.
  */
 const SIDE_TIME_EM = 4.7;
+const SIDE_TOTAL_EM = 4.4;
 const SIDE_BRAKE_EM = 4.5;
 const SIDE_APEX_EM = 6.2;
 
@@ -113,6 +123,7 @@ const metricWidthEm: Record<
   Exclude<LastCornerDisplayColumn, 'corner'>,
   number
 > = {
+  cornerTime: SIDE_TOTAL_EM,
   cornerTimeDelta: SIDE_TIME_EM,
   brakePointDelta: SIDE_BRAKE_EM,
   apexSpeedDelta: SIDE_APEX_EM,
@@ -167,26 +178,10 @@ const formatSpeedDelta = (value: number): string =>
 const formatBrakePointDelta = (value: number): string =>
   `${value > 0 ? '+' : ''}${value}`;
 
-const DEFAULT_DISPLAY_ORDER: LastCornerDisplayColumn[] = [
-  'corner',
-  'cornerTimeDelta',
-  'brakePointDelta',
-  'apexSpeedDelta',
-];
+const formatCornerTime = (value: number): string =>
+  (Math.round(value * 100) / 100).toFixed(2);
 
-const normalizeDisplayOrder = (
-  displayOrder: LastCornerDisplayColumn[] | undefined
-): LastCornerDisplayColumn[] => {
-  const order = displayOrder ?? DEFAULT_DISPLAY_ORDER;
-  return [
-    ...order.filter(
-      (column, index) =>
-        DEFAULT_DISPLAY_ORDER.includes(column) &&
-        order.indexOf(column) === index
-    ),
-    ...DEFAULT_DISPLAY_ORDER.filter((column) => !order.includes(column)),
-  ];
-};
+const FLASH_MIN_GAIN_SEC = 0.005;
 
 /**
  * The columns that actually get drawn: the name plus the metrics switched on.
@@ -200,11 +195,13 @@ const visibleColumnsFor = (
   displayOrder: LastCornerDisplayColumn[],
   showTime: boolean,
   showBrakeDelta: boolean,
-  showApexSpeed: boolean
+  showApexSpeed: boolean,
+  showTotalTime: boolean
 ): LastCornerDisplayColumn[] =>
   displayOrder.filter(
     (column) =>
       column === 'corner' ||
+      (column === 'cornerTime' && showTotalTime) ||
       (column === 'cornerTimeDelta' && showTime) ||
       (column === 'brakePointDelta' && showBrakeDelta) ||
       (column === 'apexSpeedDelta' && showApexSpeed)
@@ -331,10 +328,21 @@ const LastCornerChip = ({
   speedUnit,
   iconSize,
 }: LastCornerChipProps) => {
-  const chipClass = (value: number, goodIsNegative: boolean) =>
+  const chipClass = (value: number | null, goodIsNegative: boolean) =>
     `flex items-center gap-[0.15em] whitespace-nowrap font-semibold ${deltaColour(value, goodIsNegative)}`;
 
   const content = (() => {
+    if (column === 'cornerTime') {
+      const value = entry?.cornerTimeSec;
+      if (value == null) return null;
+      return (
+        <span className={chipClass(entry?.timeDeltaSec ?? null, true)}>
+          <ClockIcon size={iconSize} weight="bold" className="text-slate-500" />
+          {formatCornerTime(value)}
+          <span className="font-normal text-slate-500">s</span>
+        </span>
+      );
+    }
     if (column === 'cornerTimeDelta') {
       const value = entry?.timeDeltaSec;
       if (value == null) return null;
@@ -385,6 +393,7 @@ interface LastCornerRowProps {
    * happened" before the driver looks at the numbers at all.
    */
   hero?: boolean;
+  flash?: boolean;
 }
 
 /**
@@ -401,13 +410,18 @@ const LastCornerRow = ({
   columns,
   labelEm,
   hero = false,
+  flash = false,
 }: LastCornerRowProps) => {
   const labelLines = labelLinesFor(entry?.label, labelEm);
 
   return (
     <div
       data-hero={hero ? 'true' : undefined}
-      className="grid w-full flex-none items-center gap-[0.3em]"
+      data-flash={flash ? 'true' : undefined}
+      className={[
+        'grid w-full flex-none items-center gap-[0.3em]',
+        flash ? 'animate-corner-flash' : '',
+      ].join(' ')}
       style={{
         gridTemplateColumns: columns
           .map((column) => `${columnWidthEm(column, labelEm)}em`)
@@ -456,6 +470,8 @@ export interface LastCornerPanelProps {
   showTime: boolean;
   showBrakeDelta: boolean;
   showApexSpeed: boolean;
+  showTotalTime?: boolean;
+  flashFaster?: boolean;
   displayOrder?: LastCornerDisplayColumn[];
   /**
    * Every corner name the current track can produce, which fixes the width of
@@ -504,6 +520,8 @@ export const LastCornerPanel = ({
   showTime,
   showBrakeDelta,
   showApexSpeed,
+  showTotalTime = false,
+  flashFaster = false,
   displayOrder: configuredDisplayOrder,
   cornerLabels,
   fontSize = LAST_CORNER_DEFAULT_FONT_SIZE,
@@ -520,10 +538,11 @@ export const LastCornerPanel = ({
   // Keyed on its content: a new array every render would restart the
   // measurement below on every render.
   const columnsKey = visibleColumnsFor(
-    normalizeDisplayOrder(configuredDisplayOrder),
+    normalizeLastCornerDisplayOrder(configuredDisplayOrder),
     showTime,
     showBrakeDelta,
-    showApexSpeed
+    showApexSpeed,
+    showTotalTime
   ).join(' ');
   const columns = useMemo(
     () => columnsKey.split(' ') as LastCornerDisplayColumn[],
@@ -685,18 +704,34 @@ export const LastCornerPanel = ({
       ) : (
         // Keyed by slot, not by section: the same corner legitimately appears
         // twice once history spans a lap boundary, and these are fixed
-        // positions (newest first) rather than a reorderable list.
-        slots.map((entry, i) => (
-          <LastCornerRow
-            key={`slot-${i}`}
-            entry={entry}
-            speedUnit={speedUnit}
-            columns={drawnColumns}
-            labelEm={labelEm}
-            fontSize={i === 0 ? heroFontSize : fontSize}
-            hero={i === 0}
-          />
-        ))
+        // positions (newest first) rather than a reorderable list. A flashing
+        // newest row adds its corner and completion time, so the next faster
+        // corner remounts it and restarts the flash.
+        slots.map((entry, i) => {
+          const hero = i === 0;
+          const flash =
+            hero &&
+            !heroExpired &&
+            flashFaster &&
+            entry?.timeDeltaSec != null &&
+            entry.timeDeltaSec <= -FLASH_MIN_GAIN_SEC;
+          return (
+            <LastCornerRow
+              key={
+                flash
+                  ? `slot-${i}-${entry.sectionId}-${entry.completedAt ?? ''}`
+                  : `slot-${i}`
+              }
+              entry={entry}
+              speedUnit={speedUnit}
+              columns={drawnColumns}
+              labelEm={labelEm}
+              fontSize={hero ? heroFontSize : fontSize}
+              hero={hero}
+              flash={flash}
+            />
+          );
+        })
       )}
     </div>
   );

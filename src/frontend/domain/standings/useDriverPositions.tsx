@@ -1,11 +1,13 @@
+import { classifySessionDrivers } from './classifySessionDrivers';
+import { nonnegativeCarReading, wheelCompoundsFor } from './carReadings';
 import { useMemo } from 'react';
 import {
   useStandingsSelector,
   useStandingsSnapshot,
-  useSessionTimingSnapshot,
+  standingsSelectors,
   useSessionDrivers,
   useSessionIsOfficial,
-  useCurrentSessionType,
+  useSessionType,
   useFocusCarIdx,
   useDriverCarIdx,
   useSessionPositions,
@@ -13,7 +15,7 @@ import {
 } from '@irdashies/context';
 
 import {
-  Standings,
+  type Standings,
   augmentStandingsWithIRating,
   augmentStandingsWithPositionChange,
   groupStandingsByClass,
@@ -127,41 +129,6 @@ export const useDrivers = () => {
 };
 
 /**
- * One car's four wheel compounds, or undefined when the sim reports one.
- *
- * Mirrors the helper in createStandings, which the other standings path uses.
- * Undefined rather than four copies of a single value, so the renderer can
- * tell "no per-wheel data" from "all four match".
- */
-const wheelCompoundsFor = (
-  flat: readonly number[],
-  carIdx: number
-): number[] | undefined => {
-  if (flat.length === 0) return undefined;
-  const base = carIdx * 4;
-  if (base + 4 > flat.length) return undefined;
-  return [flat[base], flat[base + 1], flat[base + 2], flat[base + 3]];
-};
-
-/** One car's remaining budget, or undefined where there is no reading. */
-const energyFor = (
-  energy: readonly number[],
-  carIdx: number
-): number | undefined => {
-  const value = energy[carIdx];
-  return typeof value === 'number' && value >= 0 ? value : undefined;
-};
-
-/** One car's track-limits points, or undefined where there is no reading. */
-const trackLimitsFor = (
-  points: readonly number[],
-  carIdx: number
-): number | undefined => {
-  const value = points[carIdx];
-  return typeof value === 'number' && value >= 0 ? value : undefined;
-};
-
-/**
  * Each car's state from the standings snapshot -- pit road, tyres, penalties,
  * finish status and session flags -- one entry per car slot.
  */
@@ -190,8 +157,11 @@ export const useCarState = () => {
         onPitRoad: carIdxOnPitRoad[index],
         tireCompound: carIdxTireCompound[index],
         wheelCompounds: wheelCompoundsFor(carIdxWheelCompounds, index),
-        trackLimitsPoints: trackLimitsFor(carIdxTrackLimitsPoints, index),
-        energyRemaining: energyFor(carIdxEnergyRemaining, index),
+        trackLimitsPoints: nonnegativeCarReading(
+          carIdxTrackLimitsPoints,
+          index
+        ),
+        energyRemaining: nonnegativeCarReading(carIdxEnergyRemaining, index),
         penalties: carIdxPenalties[index] ?? 0,
         penaltyKind: lmuPenaltyKindFromCode(carIdxPenaltyKind[index]),
         penaltySeconds: carIdxPenaltySeconds[index],
@@ -246,34 +216,54 @@ export const useDriverStandings = () => {
   // The player's own car, which penaltySeconds describes. playerCarIdx
   // follows the camera, and a spectated car's penalty is not the player's.
   const ownCarIdx = useDriverCarIdx();
-  const sessionType = useCurrentSessionType();
+  const sessionNum =
+    useStandingsSelector(standingsSelectors.sessionNum) ?? undefined;
+  const sessionType = useSessionType(sessionNum);
+  const sessionDrivers = useSessionDrivers();
   const qualifyingResults = useQualifyingResults();
-  const timing = useSessionTimingSnapshot();
-  const sessionState = timing?.state ?? 0;
-  const sessionNum = timing?.sessionNum;
-  const sessionPositions = useSessionPositions(sessionNum ?? undefined);
-  const sessionFastestLaps = useSessionFastestLaps(sessionNum ?? undefined);
+  const sessionPositions = useSessionPositions(sessionNum);
+  const sessionState = useStandingsSelector(
+    (snapshot) => snapshot.sessionState
+  );
+  const fallbackPositions = useMemo(() => {
+    if (sessionType !== 'Race') {
+      return classifySessionDrivers(
+        { sessionType, resultsPositions: sessionPositions },
+        sessionDrivers,
+        qualifyingResults
+      );
+    }
+    const isGridding =
+      sessionState === SessionState.GetInCar ||
+      sessionState === SessionState.Warmup ||
+      sessionState === SessionState.ParadeLaps;
+    const results = isGridding ? qualifyingResults : sessionPositions;
+    return new Map(
+      results?.map((result) => [
+        result.CarIdx,
+        { classPosition: result.ClassPosition + 1 },
+      ])
+    );
+  }, [
+    sessionType,
+    sessionState,
+    sessionDrivers,
+    sessionPositions,
+    qualifyingResults,
+  ]);
+  const sessionFastestLaps = useSessionFastestLaps(sessionNum);
   const fastestLapCarIdx = sessionFastestLaps?.[0]?.CarIdx;
   const isOfficial = useSessionIsOfficial();
 
   const driverStandings: Standings[] = useMemo(
     () =>
       measureStandingsRebuild('relative', drivers.length, () => {
-        // Create Map lookups for O(1) access instead of O(n) find() calls
         const driverPositionsByCarIdx = new Map(
           driverPositions.map((pos) => [pos.carIdx, pos])
         );
         const carStatesByCarIdx = new Map(
           carStates.map((state) => [state.carIdx, state])
         );
-        const sessionPositionsMap = new Map(
-          sessionPositions?.map((position) => [position.CarIdx, position]) ?? []
-        );
-        const qualifyingPositionsByCarIdx =
-          qualifyingResults && Array.isArray(qualifyingResults)
-            ? new Map(qualifyingResults.map((q) => [q.CarIdx, q]))
-            : new Map();
-
         const playerLap =
           playerCarIdx !== undefined
             ? (driverPositionsByCarIdx.get(playerCarIdx)?.lapNum ?? 0)
@@ -302,42 +292,14 @@ export const useDriverStandings = () => {
             if (lapDiff === 0) lappedState = 'same';
           }
 
-          // If the driver is not in the standings, use the qualifying position
-          let classPosition: number | undefined = driverPos.classPosition;
-
-          if (useLivePositionStandings) {
-            // Override position with live position based on telemetry
-            const livePosition = driverLivePositions[driver.carIdx];
-            if (livePosition !== undefined) classPosition = livePosition;
-          }
-
-          if (
-            !classPosition ||
-            !isFinite(classPosition) ||
-            classPosition <= 0
-          ) {
-            // Class position can become 0 or negative in some edge cases
-            // Only fall back to qualifying before race start
-            // During the race class position should be available
-            // After the race we can fallback to session position
-            if (
-              sessionState === SessionState.GetInCar ||
-              sessionState === SessionState.Warmup ||
-              sessionState === SessionState.ParadeLaps
-            ) {
-              const qualifyingPosition = qualifyingPositionsByCarIdx.get(
-                driver.carIdx
-              );
-              classPosition = qualifyingPosition
-                ? qualifyingPosition.ClassPosition + 1
-                : undefined;
-            } else {
-              const sessionPosition = sessionPositionsMap.get(driver.carIdx);
-              classPosition = sessionPosition
-                ? sessionPosition.ClassPosition + 1
-                : undefined;
-            }
-          }
+          const racePosition =
+            driverLivePositions[driver.carIdx] ?? driverPos.classPosition;
+          const classPosition =
+            sessionType === 'Race' &&
+            Number.isFinite(racePosition) &&
+            racePosition > 0
+              ? racePosition
+              : fallbackPositions.get(driver.carIdx)?.classPosition;
 
           const hasFastestTime =
             fastestLapCarIdx !== undefined &&
@@ -428,8 +390,7 @@ export const useDriverStandings = () => {
           .sort((a, b) => (a?.position ?? 0) - (b?.position ?? 0));
       }),
     [
-      sessionPositions,
-      sessionState,
+      fallbackPositions,
       driverPositions,
       carStates,
       penaltySeconds,
@@ -438,7 +399,6 @@ export const useDriverStandings = () => {
       ownCarIdx,
       drivers,
       sessionType,
-      useLivePositionStandings,
       radioActiveCarIdxs,
       driverLivePositions,
       fastestLapCarIdx,

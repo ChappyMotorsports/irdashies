@@ -17,10 +17,14 @@ const SettingProp = settingPropFor(SETTING_ID);
 
 const defaultConfig = getWidgetDefaultConfig('laptimelog');
 
-export const LapTimeLogSettings = () => {
+export const LapTimeLogSettings = ({
+  widgetId = SETTING_ID,
+}: {
+  widgetId?: string;
+}) => {
   const { currentDashboard } = useDashboard();
   const savedSettings = currentDashboard?.widgets.find(
-    (w) => w.id === SETTING_ID
+    (w) => w.id === widgetId
   ) as LapTimeLogWidgetSettings | undefined;
   const settings: LapTimeLogWidgetSettings = {
     enabled: savedSettings?.enabled ?? false,
@@ -44,7 +48,7 @@ export const LapTimeLogSettings = () => {
       title="Lap Timer"
       description="Configure settings for the Lap Timer widget. Select the lap times you want to see and the display options."
       settings={settings}
-      widgetId={SETTING_ID}
+      widgetId={widgetId}
     >
       {(handleConfigChange) => (
         <SettingProps
@@ -53,7 +57,6 @@ export const LapTimeLogSettings = () => {
           onChange={handleConfigChange}
         >
           <div className="space-y-4">
-            {/* Tabs */}
             <SettingsTabBar>
               <TabButton
                 id="display"
@@ -79,10 +82,9 @@ export const LapTimeLogSettings = () => {
             </SettingsTabBar>
 
             <div>
-              {/* DISPLAY TAB */}
               {activeTab === 'display' && (
                 <>
-                  <SettingsSection title="Display" scaleWidgetId={SETTING_ID}>
+                  <SettingsSection title="Display" scaleWidgetId={widgetId}>
                     <SettingProp path="showCurrentLap" />
 
                     <SettingProp path="showPredictedLap" />
@@ -118,16 +120,12 @@ export const LapTimeLogSettings = () => {
                 </>
               )}
 
-              {/* OPTIONS TAB */}
               {activeTab === 'options' && (
                 <SettingsSection title="Options">
-                  {/* Background Opacity */}
                   <SettingProp path="background.opacity" />
 
-                  {/* Foreground Opacity */}
                   <SettingProp path="foreground.opacity" />
 
-                  {/* Scale */}
                   <SettingProp path="scale" />
 
                   <SettingProp path="reverse" />
@@ -136,7 +134,6 @@ export const LapTimeLogSettings = () => {
                 </SettingsSection>
               )}
 
-              {/* VISIBILITY TAB */}
               {activeTab === 'visibility' && (
                 <SettingsSection title="Session Visibility">
                   <SessionVisibility

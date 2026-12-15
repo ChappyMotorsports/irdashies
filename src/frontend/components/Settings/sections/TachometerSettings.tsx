@@ -21,10 +21,14 @@ const SettingProp = settingPropFor(SETTING_ID);
 
 const defaultConfig = getWidgetDefaultConfig('tachometer');
 
-export const TachometerSettings = () => {
+export const TachometerSettings = ({
+  widgetId = SETTING_ID,
+}: {
+  widgetId?: string;
+}) => {
   const { currentDashboard } = useDashboard();
   const savedSettings = currentDashboard?.widgets.find(
-    (w) => w.id === SETTING_ID
+    (w) => w.id === widgetId
   ) as TachometerWidgetSettings | undefined;
   const settings: TachometerWidgetSettings = {
     enabled: savedSettings?.enabled ?? false,
@@ -48,7 +52,7 @@ export const TachometerSettings = () => {
       title="Tachometer"
       description="Configure the tachometer."
       settings={settings}
-      widgetId="tachometer"
+      widgetId={widgetId}
     >
       {(handleConfigChange) => {
         const config = settings.config;
@@ -69,7 +73,6 @@ export const TachometerSettings = () => {
             onChange={handleConfigChange}
           >
             <div className="space-y-6">
-              {/* Tabs */}
               <SettingsTabBar>
                 <TabButton
                   id="display"
@@ -94,10 +97,9 @@ export const TachometerSettings = () => {
                 </TabButton>
               </SettingsTabBar>
 
-              {/* DISPLAY TAB */}
               {activeTab === 'display' && (
                 <>
-                  <SettingsSection title="Display" scaleWidgetId={SETTING_ID}>
+                  <SettingsSection title="Display" scaleWidgetId={widgetId}>
                     <SettingProp path="background.opacity" />
 
                     <SettingProp path="showRpmText" />
@@ -230,7 +232,6 @@ export const TachometerSettings = () => {
                 </>
               )}
 
-              {/* OPTIONS TAB */}
               {activeTab === 'options' && (
                 <SettingsSection title="Custom Shift Points">
                   <CustomShiftPointsSection
@@ -243,7 +244,6 @@ export const TachometerSettings = () => {
                 </SettingsSection>
               )}
 
-              {/* VISIBILITY TAB */}
               {activeTab === 'visibility' && (
                 <SettingsSection title="Session Visibility">
                   <SessionVisibility

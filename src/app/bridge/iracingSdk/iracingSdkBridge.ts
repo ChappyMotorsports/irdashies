@@ -365,7 +365,6 @@ export async function publishIRacingSDKEvents(
       });
     disposers.push(finishDelay);
 
-    // Start the telemetry loop in the background
     (async () => {
       while (!shouldStop) {
         let lastSessionVersion = -1;
@@ -451,7 +450,10 @@ export async function publishIRacingSDKEvents(
               lastSessionVersion = sdk.currDataVersion;
               latestSession = session;
               lifecycle?._onSession(session);
-              processorHost?.onSession(session);
+              processorHost?.onSession(
+                session,
+                telemetry?.SessionNum?.value?.[0]
+              );
               overlayManager.publishMessage('sessionData', session);
               sessionCallbacks.forEach((callback) => notify(callback, session));
               perfMetrics.markEnd('sessionPublish');

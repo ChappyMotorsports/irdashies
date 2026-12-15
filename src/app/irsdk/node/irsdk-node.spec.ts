@@ -83,7 +83,6 @@ describe('irsdk-node', () => {
     sdk = new IRacingSDK();
     // Wait for SDK to be ready
     await sdk.ready();
-    // Get the mock SDK instance
     mockSdk = await getSdkOrMock();
     delete mockSdk.getTelemetryDataView;
     vi.clearAllMocks();
@@ -172,8 +171,6 @@ DriverInfo:
 
     const result = sdk.getSessionData();
 
-    expect(result).toBeDefined();
-    expect(result?.WeekendInfo).toBeDefined();
     expect(result?.WeekendInfo?.TrackName).toBe('test track');
     expect(result?.DriverInfo?.Drivers[0]?.UserName).toBe('test');
   });
@@ -196,7 +193,6 @@ DriverInfo:
 
     const result = sdk.getSessionData();
 
-    expect(result).toBeDefined();
     expect(result?.DriverInfo?.Drivers[0]?.UserName).toBe(null);
     expect(result?.DriverInfo?.Drivers[0]?.AbbrevName).toBe(null);
     expect(result?.DriverInfo?.Drivers[0]?.Initials).toBe(null);
@@ -220,7 +216,6 @@ DriverInfo:
 
     const result = sdk.getSessionData();
 
-    expect(result).toBeDefined();
     expect(result?.DriverInfo?.Drivers[0]?.UserName).toBe(null);
     expect(result?.DriverInfo?.Drivers[0]?.AbbrevName).toBe(null);
     expect(result?.DriverInfo?.Drivers[0]?.Initials).toBe(null);
@@ -245,7 +240,6 @@ folderB\\carSetupDir\\setup_name.sto
 
     const result = sdk.getSessionData();
 
-    expect(result).toBeDefined();
     expect(result?.WeekendInfo?.TrackName).toBe('nurburgring combinedlong');
     expect(result?.DriverInfo?.DriverSetupName).toContain('setupRoot');
     expect(result?.DriverInfo?.DriverSetupName).toContain('setup_name.sto');
@@ -269,7 +263,6 @@ DriverInfo:
 
     const result = sdk.getSessionData();
 
-    expect(result).toBeDefined();
     expect(result?.DriverInfo?.Drivers[0]?.TeamName).toBe("Mike's Team");
     expect(result?.DriverInfo?.Drivers[0]?.UserName).toBe("Coolio O'Brien");
   });
@@ -288,7 +281,6 @@ DriverInfo:
 
     const result = sdk.getSessionData();
 
-    expect(result).toBeDefined();
     expect(result?.DriverInfo?.Drivers[0]?.UserName).toBe('? ?');
     expect(result?.DriverInfo?.Drivers[0]?.AbbrevName).toBe(null);
   });
@@ -307,7 +299,6 @@ DriverInfo:
 
     const result = sdk.getSessionData();
 
-    expect(result).toBeDefined();
     expect(result?.DriverInfo?.Drivers[0]?.UserName).toBe('? ?');
     expect(result?.DriverInfo?.Drivers[0]?.AbbrevName).toBe('?? ?');
     expect(result?.DriverInfo?.Drivers[0]?.Initials).toBe('?');
@@ -328,7 +319,6 @@ DriverInfo:
 
     const result = sdk.getSessionData();
 
-    expect(result).toBeDefined();
     expect(result?.DriverInfo?.Drivers[0]?.TeamName).toBe(
       '- BLACKSUIT - Catteam Agency'
     );
@@ -349,7 +339,6 @@ DriverInfo:
 
     const result = sdk.getSessionData();
 
-    expect(result).toBeDefined();
     expect(result?.DriverInfo?.Drivers[0]?.UserName).toBe('?');
     expect(result?.DriverInfo?.Drivers[0]?.AbbrevName).toBe('Anonymous');
     expect(result?.DriverInfo?.Drivers[0]?.Initials).toBe('A');
@@ -741,7 +730,10 @@ CarSetup:
   });
 
   describe('getTelemetry', () => {
-    const TelemetryVar = (varType: number, value: ArrayBuffer | Uint8Array) => ({
+    const TelemetryVar = (
+      varType: number,
+      value: ArrayBuffer | Uint8Array
+    ) => ({
       name: 'Speed',
       description: '',
       unit: '',
@@ -763,6 +755,52 @@ CarSetup:
       expect(sdk.getTelemetry().Speed.value).toEqual([10]);
       values[0] = 20;
       expect(sdk.getTelemetry().Speed.value).toEqual([20]);
+    });
+
+    it('refreshes a replaced view and type inside the same native frame', () => {
+      const raw = {
+        Speed: TelemetryVar(4, new Uint8Array(new Float32Array([12]).buffer)),
+      };
+      mockSdk.getTelemetryDataView = vi.fn().mockReturnValue(raw);
+      const speed = sdk.getTelemetry().Speed.value;
+      expect(speed).toEqual([12]);
+
+      raw.Speed.value = new Uint8Array(new Float32Array([7, 8]).buffer);
+      expect(sdk.getTelemetry().Speed.value).toBe(speed);
+      expect(speed).toEqual([7, 8]);
+
+      raw.Speed.varType = 2;
+      expect(sdk.getTelemetry().Speed.value).toEqual(
+        Array.from(new Int32Array(raw.Speed.value.buffer))
+      );
+      expect(speed).toEqual([7, 8]);
+    });
+
+    it('keeps outputs distinct when variables change order', () => {
+      const Speed = TelemetryVar(4, new Float32Array([12]).buffer);
+      const RPM = TelemetryVar(4, new Float32Array([3000]).buffer);
+      vi.mocked(mockSdk.getTelemetryData)
+        .mockReturnValueOnce({ Speed, RPM } as unknown as TelemetryVarList)
+        .mockReturnValueOnce({ RPM, Speed } as unknown as TelemetryVarList);
+
+      const first = sdk.getTelemetry();
+      const next = sdk.getTelemetry();
+      expect(first.Speed.value).toEqual([12]);
+      expect(first.RPM.value).toEqual([3000]);
+      expect(next.Speed.value).toEqual([12]);
+      expect(next.RPM.value).toEqual([3000]);
+    });
+
+    it('reads in-place changes to plain mock arrays', () => {
+      const values = [1, 2];
+      vi.mocked(mockSdk.getTelemetryData).mockReturnValue({
+        Speed: { varType: 4, value: values },
+      } as TelemetryVarList);
+      const first = sdk.getTelemetry();
+      values.splice(0, 2, 3);
+      const next = sdk.getTelemetry();
+      expect(next.Speed.value).toBe(first.Speed.value);
+      expect(next.Speed.value).toEqual([3]);
     });
 
     it('picks up a new variable layout when the native frame changes', () => {

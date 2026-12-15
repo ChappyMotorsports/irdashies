@@ -34,7 +34,7 @@ import { useTrackLimitsMax } from './hooks/useTrackLimitsMax';
 import { calculateLapDeltas } from './hooks';
 import { FlagContour } from '@irdashies/utils/FlagContour';
 import { getFlag } from '@irdashies/utils/getFlag';
-import { getFlagColor } from '@irdashies/utils/getFlagColor';
+import { getFlagContourStyle } from '@irdashies/utils/getFlagContourStyle';
 
 /** The relative widget: the cars just ahead of and behind the focus car. */
 export const Relative = () => {
@@ -82,13 +82,11 @@ export const Relative = () => {
 
   const sessionFlags =
     useTrackStateSelector(trackStateSelectors.sessionFlags) ?? 0;
-  const flagInfo = getFlag(sessionFlags);
   const flagContourSetting = settings?.stylingOptions?.flagContour;
-  const flagContourEnabled =
-    (flagContourSetting?.enabled ?? false) && flagInfo.label !== 'NO FLAG';
+  const flagContourStyle = flagContourSetting?.enabled
+    ? getFlagContourStyle(getFlag(sessionFlags).label)
+    : undefined;
   const borderWidth = flagContourSetting?.borderWidth ?? 5;
-
-  const flagColor = getFlagColor(getFlag(sessionFlags).label);
 
   const p2pDisplayStates = useP2PDisplayStates();
 
@@ -119,11 +117,9 @@ export const Relative = () => {
     settings?.carManufacturer?.hideIfSingleMake && isSingleMake
   );
 
-  // Check if this is a team racing session
   const isTeamRacing = useWeekendInfoTeamRacing();
   const trackLimitsMax = useTrackLimitsMax();
 
-  // Determine table border spacing based on compact mode
   const isCompact =
     generalSettings?.compactMode === 'compact' ||
     generalSettings?.compactMode === 'ultra';
@@ -134,15 +130,12 @@ export const Relative = () => {
   // Always render 2 * buffer + 1 rows (buffer above + player + buffer below)
   const totalRows = 2 * buffer + 1;
 
-  // Memoize findIndex to avoid recalculating on every render
   const playerIndex = useMemo(
     () => standings.findIndex((result) => result.isPlayer),
     [standings]
   );
 
-  // Memoize rows array creation to avoid recreating on every render
   const rows = useMemo(() => {
-    // If no player found, return empty rows
     if (playerIndex === -1) {
       return Array.from({ length: totalRows }, (_, index) => (
         <DriverInfoRow
@@ -193,16 +186,13 @@ export const Relative = () => {
       ));
     }
 
-    // Create an array of fixed size with placeholder rows
     return Array.from({ length: totalRows }, (_, index) => {
-      // Calculate the actual index in the standings array
       // Center the player in the middle of the display
       const centerIndex = Math.floor(totalRows / 2); // buffer
       const actualIndex = index - centerIndex + playerIndex;
       const result = standings[actualIndex];
 
       if (!result) {
-        // If no result, render a dummy row with visibility hidden
         return (
           <DriverInfoRow
             key={`placeholder-${index}`}
@@ -377,18 +367,16 @@ export const Relative = () => {
 
   if (!isSessionVisible) return <></>;
 
-  // Show only when on track setting
   if (settings?.showOnlyWhenOnTrack && !isDriving) {
     return <></>;
   }
 
-  // If no player found, render empty table with consistent height
   if (playerIndex === -1) {
     return (
       <FlagContour
         compactMode={isCompact}
-        flags={{ enabled: flagContourEnabled }}
-        flagColor={flagColor}
+        flags={{ enabled: flagContourStyle !== undefined }}
+        {...flagContourStyle}
         backgroundOpacity={settings?.background?.opacity ?? 0}
         borderWidth={borderWidth}
       >
@@ -419,8 +407,8 @@ export const Relative = () => {
   return (
     <FlagContour
       compactMode={isCompact}
-      flags={{ enabled: flagContourEnabled }}
-      flagColor={flagColor}
+      flags={{ enabled: flagContourStyle !== undefined }}
+      {...flagContourStyle}
       backgroundOpacity={settings?.background?.opacity ?? 0}
       borderWidth={borderWidth}
     >

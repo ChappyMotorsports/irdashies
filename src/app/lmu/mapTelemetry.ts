@@ -2,6 +2,8 @@ import {
   CarLeftRight,
   EngineWarnings,
   GlobalFlags,
+  LMU_CAR_INPUT,
+  LMU_CAR_INPUTS_STRIDE,
   SessionState,
   TIMED_SESSION_LAPS,
   type Telemetry,
@@ -17,6 +19,10 @@ import { lmuCarCompound, lmuCompoundChannel } from './tireCompound';
 import { lmuTrackLimitsChannel, lmuTrackLimitsMax } from './trackLimits';
 import { lmuEnergyChannel } from './fuelEnergy';
 import { lmuSessionUniqueId, type LmuSessionIdentity } from './sessionIdentity';
+import {
+  lmuSessionTimeTotal,
+  type LmuSessionLengthState,
+} from './sessionLength';
 import {
   estimateLmuLapDistPct,
   LMU_PHASE_BEFORE_START_LINE,
@@ -66,6 +72,10 @@ interface HeldCell<T> {
 }
 
 const heldCells = new Map<string, HeldCell<unknown>>();
+const heldRings = new Map<
+  string,
+  { cells: [HeldCell<number>, HeldCell<number>]; current: number }
+>();
 const scratchArrays = new Map<string, unknown[]>();
 const NO_VALUES: readonly never[] = [];
 
@@ -130,6 +140,28 @@ const holdArray = <T>(
   const next: HeldCell<T> = { value: copy(source) };
   heldCells.set(key, next);
   return next;
+};
+
+const holdNumbersInPlace = (
+  key: string,
+  values: ArrayLike<number>
+): HeldCell<number> => {
+  let ring = heldRings.get(key);
+  if (!ring) {
+    ring = { cells: [{ value: [] }, { value: [] }], current: -1 };
+    heldRings.set(key, ring);
+  }
+  if (ring.current >= 0 && sameValues(ring.cells[ring.current].value, values)) {
+    return ring.cells[ring.current];
+  }
+  const next = ring.current === 0 ? 1 : 0;
+  const target = ring.cells[next].value;
+  for (let index = 0; index < values.length; index += 1) {
+    target[index] = values[index];
+  }
+  target.length = values.length;
+  ring.current = next;
+  return ring.cells[next];
 };
 
 const fillWith = <T>(
@@ -277,6 +309,27 @@ function carSpeeds(
   return out;
 }
 
+function carInputs(raw: Raw, out: number[]): number[] {
+  const cars = raw.vehIds.length;
+  for (let carIdx = 0; carIdx < cars; carIdx += 1) {
+    const base = carIdx * LMU_CAR_INPUTS_STRIDE;
+    const available = raw.vehTelemetryAvailable[carIdx] === 1;
+    out[base + LMU_CAR_INPUT.elapsedTime] = available
+      ? (raw.vehElapsedTime?.[carIdx] ?? -1)
+      : -1;
+    out[base + LMU_CAR_INPUT.throttle] = available
+      ? (raw.vehUnfilteredThrottle?.[carIdx] ?? -1)
+      : -1;
+    out[base + LMU_CAR_INPUT.brake] = available
+      ? (raw.vehUnfilteredBrake?.[carIdx] ?? -1)
+      : -1;
+    out[base + LMU_CAR_INPUT.absActive] =
+      available && raw.vehAbsActive?.[carIdx] === 1 ? 1 : 0;
+  }
+  out.length = cars * LMU_CAR_INPUTS_STRIDE;
+  return out;
+}
+
 function trackLocations(raw: Raw, out: number[]): number[] {
   for (let carIdx = 0; carIdx < raw.vehInPits.length; carIdx += 1) {
     out[carIdx] = trackLocation(raw, carIdx);
@@ -407,7 +460,8 @@ export function mapLmuTelemetry(
    * inferences from shared memory stand, as they did before. See
    * gameState.ts.
    */
-  gameState?: LmuGameState
+  gameState?: LmuGameState,
+  sessionLengthState?: LmuSessionLengthState
 ): Telemetry {
   const playerIdx =
     raw.playerHasVehicle && raw.playerVehicleIdx >= 0
@@ -560,7 +614,10 @@ export function mapLmuTelemetry(
     ),
     SessionTime: num('SessionTime', sessionClock),
     SessionTimeRemain: num('SessionTimeRemain', raw.sessionTimeRemaining),
-    SessionTimeTotal: num('SessionTimeTotal', raw.endET),
+    SessionTimeTotal: num(
+      'SessionTimeTotal',
+      lmuSessionTimeTotal(raw, sessionLengthState)
+    ),
     SessionLapsRemain: num(
       'SessionLapsRemain',
       hasLapLimit
@@ -687,7 +744,7 @@ export function mapLmuTelemetry(
       lapTimes(scratch('CarIdxBestLapTime'), raw.vehBestLapTime),
       copyNumbers
     ),
-    CarIdxGear: holdArray('CarIdxGear', undefined, copyNumbers),
+    CarIdxGear: holdArray('CarIdxGear', raw.vehGear, copyNumbers),
     // The front-left of each car, which is all a one-value-per-car channel can
     // say about a grid that may be on four different compounds. The whole set
     // goes out beside it as LmuCarIdxWheelCompounds.
@@ -809,6 +866,26 @@ export function mapLmuTelemetry(
     t.LmuCarIdxSpeed = holdArray(
       'LmuCarIdxSpeed',
       carSpeeds(raw, raw.vehSpeed, scratch('LmuCarIdxSpeed')),
+      copyNumbers
+    );
+  }
+  if (raw.vehUnfilteredThrottle) {
+    t.LmuCarIdxInputs = holdNumbersInPlace(
+      'LmuCarIdxInputs',
+      carInputs(raw, scratch('LmuCarIdxInputs'))
+    );
+  }
+  if (raw.vehLapInvalidated) {
+    t.LmuCarIdxLapInvalidated = holdArray(
+      'LmuCarIdxLapInvalidated',
+      raw.vehLapInvalidated,
+      copyNumbers
+    );
+  }
+  if (raw.vehCountLapFlag) {
+    t.LmuCarIdxCountLapFlag = holdArray(
+      'LmuCarIdxCountLapFlag',
+      raw.vehCountLapFlag,
       copyNumbers
     );
   }

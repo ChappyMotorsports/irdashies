@@ -10,6 +10,7 @@ import type { ReplayContextSnapshot } from './replayContext';
 import type { RacePlanProgressSnapshot } from './racePlanProgress';
 import type { PitStopsSnapshot } from './pitStops';
 import type { PitLaneCalibration } from '../pitLane';
+import type { SessionBestLapSnapshot } from '../lapTrace';
 
 export type SessionLifecycleEvent =
   | { type: 'enter'; replay: boolean }
@@ -38,6 +39,7 @@ export interface ChannelPayloads {
   'standings.snapshot': StandingsSnapshot;
   'track-state.snapshot': TrackStateSnapshot;
   'lap-trace.sample': LapTraceSampleSnapshot;
+  'lap-trace.session-best': SessionBestLapSnapshot;
   'session.lifecycle': SessionLifecycleEvent;
   'raceControl.incidents': Incident;
   /**
@@ -155,6 +157,16 @@ export interface LapTraceSampleSnapshot {
    * supported sim has one working signal.
    */
   simLapInvalidated: boolean;
+  /**
+   * The player's car is off the track surface (PlayerTrackSurface OffTrack).
+   * Both sims publish it; iRacing counts it from four wheels off.
+   */
+  offTrack: boolean;
+  /**
+   * LMU's track-limits penalty points for the player, cumulative; 0 on a sim
+   * without them. A rise marks where on the lap a track-limits strike landed.
+   */
+  trackLimitsPoints: number;
   version: number;
 }
 
@@ -409,6 +421,7 @@ export interface SessionBarSnapshot {
   playerOverallPosition: number;
   playerClassPosition: number;
   playerClassSize: number;
+  playerStrengthOfField?: number;
   competitorCarIds: readonly number[];
   competitorPositions: readonly number[];
   lastLapTopSpeed: number | null;
@@ -499,6 +512,22 @@ export interface SessionTimingSnapshot {
   version: number;
 }
 
+export const EMPTY_SESSION_TIMING: Readonly<SessionTimingSnapshot> = {
+  state: 0,
+  currentLap: 0,
+  totalLaps: 0,
+  time: 0,
+  timeTotal: 0,
+  timeRemaining: 0,
+  greenFlagTimestamp: 0,
+  isFixedLapRace: true,
+  totalRaceLaps: 0,
+  totalRaceTime: 0,
+  adjustedRaceTime: 0,
+  sessionNum: null,
+  version: 0,
+};
+
 export interface RadioSnapshot {
   /** Cars transmitting on the current SDK frame, excluding the idle sentinel. */
   transmittingCarIdxs: readonly number[];
@@ -525,6 +554,7 @@ export interface StandingsSnapshot {
   carIdxEstTime: number[];
   carIdxOnPitRoad: boolean[];
   carIdxLap: number[];
+  carIdxLapCompleted: number[];
   carIdxLapDistPct: number[];
   carIdxTrackSurface: number[];
   carIdxTireCompound: number[];
@@ -818,6 +848,11 @@ export const channelRegistry = {
     defaultRateHz: 60,
     maxRateHz: 60,
   },
+  'lap-trace.session-best': {
+    kind: 'snapshot',
+    defaultRateHz: 2,
+    maxRateHz: 2,
+  },
   'session.lifecycle': { kind: 'event' },
   'raceControl.incidents': { kind: 'event' },
   'raceControl.sessionId': { kind: 'event' },
@@ -855,6 +890,22 @@ export const channelRegistry = {
     maxRateHz: 2,
   },
 } as const satisfies ChannelRegistry;
+
+export function requestedChannelRate(
+  channel: ChannelName,
+  consumers: Iterable<{ readonly rateHz?: number }>
+): number | undefined {
+  const definition = channelRegistry[channel];
+  const defaultRate =
+    definition.kind === 'snapshot' ? definition.defaultRateHz : undefined;
+  let highest: number | undefined;
+  for (const consumer of consumers) {
+    const rate = consumer.rateHz ?? defaultRate;
+    if (rate !== undefined)
+      highest = highest === undefined ? rate : Math.max(highest, rate);
+  }
+  return highest;
+}
 
 export interface ChannelBridge {
   subscribe<K extends ChannelName>(

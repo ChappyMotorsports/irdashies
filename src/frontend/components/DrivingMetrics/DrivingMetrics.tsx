@@ -4,14 +4,13 @@ import {
   useActiveSimulator,
   useChannelListener,
   useChannelSelector,
-  useDashboard,
-  useFuelProjectionSnapshot,
   useSessionBarSnapshot,
-  useSessionVisibility,
   useTrackLength,
   useTrackStateSelector,
   trackStateSelectors,
 } from '@irdashies/context';
+import { useWidgetVisibility } from '@irdashies/domain/widgetPresentation/useWidgetVisibility';
+import { useWidgetConfig } from '@irdashies/domain/widgetInstance';
 import type {
   CarConditionSnapshot,
   CarDynamicsSnapshot,
@@ -24,6 +23,7 @@ import type {
 } from '@irdashies/types';
 import { formatTime } from '@irdashies/utils/time';
 import { groupStints, integrateDistance, mapGForce } from './logic';
+import { useStintLaps } from './hooks/useStintLaps';
 
 const emptyVisibility = {
   race: true,
@@ -34,10 +34,7 @@ const emptyVisibility = {
 };
 
 function useSettings<K extends keyof WidgetConfigMap>(id: K) {
-  const { currentDashboard } = useDashboard();
-  return currentDashboard?.widgets.find(
-    (widget) => (widget.type || widget.id) === id
-  )?.config as WidgetConfigMap[K] | undefined;
+  return useWidgetConfig(id);
 }
 
 function MetricFrame({
@@ -50,10 +47,11 @@ function MetricFrame({
   children: ReactNode;
 }) {
   const isOnTrack = useTrackStateSelector(trackStateSelectors.isOnTrack);
-  const visible = useSessionVisibility(
-    config?.sessionVisibility ?? emptyVisibility
+  const visible = useWidgetVisibility(
+    config?.sessionVisibility ?? emptyVisibility,
+    !config?.showOnlyWhenOnTrack || !!isOnTrack
   );
-  if (!visible || (config?.showOnlyWhenOnTrack && !isOnTrack)) return null;
+  if (!visible) return null;
   return (
     <div
       className="h-full w-full overflow-hidden rounded border border-slate-600/60 bg-slate-900/(--bg-opacity) p-2 text-slate-100"
@@ -71,13 +69,10 @@ function MetricFrame({
 
 export function StintHistory() {
   const config = useSettings('stinthistory') as StintHistoryConfig | undefined;
-  const fuel = useFuelProjectionSnapshot();
+  const laps = useStintLaps();
   const stints = useMemo(
-    () =>
-      groupStints(fuel?.completedLaps ?? []).slice(
-        -Math.max(1, config?.maxStints ?? 3)
-      ),
-    [config?.maxStints, fuel?.completedLaps]
+    () => groupStints(laps).slice(-Math.max(1, config?.maxStints ?? 3)),
+    [config?.maxStints, laps]
   );
   return (
     <MetricFrame config={config} title="Stint history">

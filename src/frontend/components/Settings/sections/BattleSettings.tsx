@@ -119,11 +119,15 @@ const DisplaySettingsList = ({
   );
 };
 
-export const BattleSettings = () => {
+export const BattleSettings = ({
+  widgetId = SETTING_ID,
+}: {
+  widgetId?: string;
+}) => {
   const { currentDashboard } = useDashboard();
 
   const savedSettings = currentDashboard?.widgets.find(
-    (w) => w.id === SETTING_ID
+    (w) => w.id === widgetId
   ) as BattleWidgetSettings | undefined;
 
   const settings: BattleWidgetSettings = {
@@ -147,7 +151,7 @@ export const BattleSettings = () => {
       title="Battle"
       description="Shows the cars immediately ahead and behind the player with gap information"
       settings={settings as BattleWidgetSettings}
-      widgetId={SETTING_ID}
+      widgetId={widgetId}
     >
       {(handleConfigChange) => (
         <SettingProps
@@ -156,7 +160,6 @@ export const BattleSettings = () => {
           onChange={handleConfigChange}
         >
           <div className="space-y-4">
-            {/* Tabs */}
             <SettingsTabBar>
               <TabButton
                 id="display"
@@ -182,10 +185,9 @@ export const BattleSettings = () => {
             </SettingsTabBar>
 
             <div>
-              {/* DISPLAY TAB */}
               {activeTab === 'display' && (
                 <>
-                  <SettingsSection title="Display" scaleWidgetId={SETTING_ID}>
+                  <SettingsSection title="Display" scaleWidgetId={widgetId}>
                     <h4 className="text-md font-medium text-slate-200">
                       Columns
                     </h4>
@@ -204,7 +206,6 @@ export const BattleSettings = () => {
                 </>
               )}
 
-              {/* OPTIONS TAB */}
               {activeTab === 'options' && (
                 <SettingsSection title="Options">
                   <SettingProp path="background.opacity" />
@@ -215,7 +216,6 @@ export const BattleSettings = () => {
                 </SettingsSection>
               )}
 
-              {/* VISIBILITY TAB */}
               {activeTab === 'visibility' && (
                 <SettingsSection title="Session Visibility">
                   <SessionVisibility
